@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>KABLAN – социальная сеть</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+    <!-- Авторизация -->
+    <div id="authPanel" class="auth-container">
+        <div class="card auth-card">
+            <h2>KABLAN</h2>
+            <div class="tabs">
+                <button id="loginTab" class="tab active">Вход</button>
+                <button id="registerTab" class="tab">Регистрация</button>
+            </div>
+            <form id="loginForm">
+                <input type="text" id="loginUsername" placeholder="Логин или Email" required>
+                <input type="password" id="loginPassword" placeholder="Пароль" required>
+                <button type="submit">Войти</button>
+                <div class="error-message" id="loginError"></div>
+            </form>
+            <form id="registerForm" style="display:none;">
+                <input type="text" id="regFullname" placeholder="Полное имя" required>
+                <input type="text" id="regUsername" placeholder="Логин" required>
+                <input type="email" id="regEmail" placeholder="Email" required>
+                <input type="password" id="regPassword" placeholder="Пароль" required>
+                <button type="submit">Зарегистрироваться</button>
+                <div class="error-message" id="regError"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Основное приложение -->
+    <div id="mainApp" style="display:none;">
+        <div class="app-header">
+            <div class="logo">KABLAN</div>
+            <div class="header-actions">
+                <button id="themeToggle" class="theme-btn"><i class="fas fa-moon"></i></button>
+                <div class="user-info">
+                    <span id="userFullname"></span>
+                    <img id="userAvatarSmall" class="avatar-small" style="cursor:pointer;" title="Редактировать профиль">
+                    <button id="logoutBtn" class="logout-btn"><i class="fas fa-sign-out-alt"></i> Выйти</button>
+                </div>
+            </div>
+        </div>
+        <div class="container">
+            <!-- Левая боковая панель -->
+            <aside class="sidebar">
+                <div class="card profile-sidebar">
+                    <img id="profileAvatar" class="avatar-lg" style="cursor:pointer;" title="Изменить аватар">
+                    <h3 id="profileName"></h3>
+                    <p>@<span id="profileUsername"></span></p>
+                    <div class="stats">
+                        <div><strong id="postsCount">0</strong> постов</div>
+                        <div><strong id="followersCount">0</strong> подписчиков</div>
+                        <div><strong id="followingCount">0</strong> подписок</div>
+                    </div>
+                    <button id="editProfileBtn" class="edit-profile-btn"><i class="fas fa-edit"></i> Редактировать</button>
+                </div>
+                <div class="card" style="margin-top: 20px;">
+                    <h4><i class="fas fa-search"></i> Найти друзей</h4>
+                    <input type="text" id="searchUser" placeholder="Имя или логин" class="search-input">
+                    <div id="searchResults" class="search-results"></div>
+                </div>
+            </aside>
+
+            <!-- Центральная область -->
+            <main class="feed">
+                <div class="feed-tabs">
+                    <button class="tab-btn active" data-tab="feed">Лента</button>
+                    <button class="tab-btn" data-tab="communities">Сообщества</button>
+                    <button class="tab-btn" data-tab="messages">Сообщения</button>
+                </div>
+
+                <!-- Лента -->
+                <div id="feedView">
+                    <div class="card create-post">
+                        <textarea id="postContent" placeholder="Что нового?" rows="2"></textarea>
+                        <button id="publishPostBtn" class="btn-primary"><i class="fas fa-paper-plane"></i> Опубликовать</button>
+                    </div>
+                    <div id="postsList"></div>
+                </div>
+
+                <!-- Сообщества -->
+                <div id="communitiesView" style="display:none;">
+                    <div class="card">
+                        <h3>Создать сообщество</h3>
+                        <input type="text" id="communityName" placeholder="Название">
+                        <textarea id="communityDesc" placeholder="Описание"></textarea>
+                        <button id="createCommunityBtn" class="btn-primary">Создать</button>
+                    </div>
+                    <div class="card">
+                        <h4><i class="fas fa-search"></i> Поиск сообществ</h4>
+                        <input type="text" id="communitySearch" placeholder="Введите название..." class="search-input">
+                    </div>
+                    <div id="communitiesContainer"></div>
+                    <div id="selectedCommunityView" style="display:none;">
+                        <button id="backToCommunitiesBtn" class="btn-secondary">← Назад к сообществам</button>
+                        <div id="communityPostsList"></div>
+                        <div class="card create-post">
+                            <textarea id="communityPostContent" placeholder="Написать пост в сообщество..." rows="2"></textarea>
+                            <button id="publishCommunityPostBtn" class="btn-primary">Опубликовать</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Личные сообщения -->
+                <div id="messagesView" style="display:none;">
+                    <div class="messages-layout">
+                        <div class="dialogs-list" id="dialogsList"></div>
+                        <div class="chat-area">
+                            <div id="chatMessages"></div>
+                            <div id="chatForm" style="display:none;">
+                                <input type="text" id="messageInput" placeholder="Ваше сообщение...">
+                                <button id="sendMessageBtn" class="btn-primary">Отправить</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Правая панель -->
+            <aside class="right-sidebar">
+                <div class="card">
+                    <h4><i class="fas fa-comment-dots"></i> Личные сообщения</h4>
+                    <div id="quickDialogs" style="max-height: 200px; overflow-y: auto;"></div>
+                </div>
+                <div class="card" style="margin-top: 20px;">
+                    <h4><i class="fas fa-users"></i> Популярные сообщества</h4>
+                    <div id="quickCommunities"></div>
+                </div>
+                <div class="card" style="margin-top: 20px;">
+                    <h4><i class="fas fa-fire"></i> Популярное (за неделю)</h4>
+                    <div id="trendingPosts"></div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно редактирования профиля -->
+<div id="editProfileModal" class="modal" style="display:none;">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h3>Редактировать профиль</h3>
+        <label>Фото профиля:</label>
+        <input type="file" id="avatarUpload" accept="image/*">
+        <img id="previewAvatar" style="width:100px; border-radius:50%; margin:10px 0;">
+        <label>Полное имя:</label>
+        <input type="text" id="editFullname">
+        <label>О себе:</label>
+        <textarea id="editBio" rows="3"></textarea>
+        <button id="saveProfileBtn" class="btn-primary">Сохранить</button>
+    </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
