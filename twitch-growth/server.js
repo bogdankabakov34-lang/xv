@@ -434,6 +434,7 @@ function defaultAiConfig() {
         contextText: '',
         stopWords: '',
         allowLinks: false,
+        aiEnabled: true, // false = бот работает по шаблонам без ИИ и без API-ключа (noai.js)
         autoComment: true,
         answerMentions: true,
         welcome: false,
@@ -513,7 +514,7 @@ function mergeAiConfig(incoming = {}, base = aiConfig) {
     if (typeof src.autoIntervalSec !== 'undefined') next.autoIntervalSec = Math.round(clampNum(src.autoIntervalSec, 60, 1800, 300));
     if (typeof src.silenceSec !== 'undefined') next.silenceSec = Math.round(clampNum(src.silenceSec, 30, 1800, 180));
     if (typeof src.visionIntervalSec !== 'undefined') next.visionIntervalSec = Math.round(clampNum(src.visionIntervalSec, 30, 900, 120));
-    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled']) {
+    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled', 'aiEnabled']) {
         if (typeof src[k] === 'boolean') next[k] = src[k];
     }
     // Бот и канал — логины Twitch
@@ -748,6 +749,7 @@ function aiConfiguredInfo() {
     const aiReady = Boolean(aiConfig.model) && (!preset.keyRequired || Boolean(aiConfig.apiKey) || /localhost|127\.0\.0\.1/.test(aiConfig.baseUrl || ''));
     return {
         aiReady,
+        aiEnabled: aiConfig.aiEnabled !== false,
         provider: aiConfig.provider,
         model: aiConfig.model,
         twitchBotReady: Boolean(aiConfig.botUsername && aiConfig.botToken),
@@ -1160,24 +1162,24 @@ function ensureAutoSlots(total) {
             persona: tpl.persona,
             enabled: true,
             provider: main.provider, baseUrl: main.baseUrl, model: main.model, apiKey: main.apiKey,
-            temperature: main.temperature, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
+            temperature: main.temperature, aiEnabled: main.aiEnabled !== false, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
             contextText: main.contextText, stopWords: main.stopWords,
             channel,
             botUsername: channel ? `${channel}_ai${idx + 1}`.slice(0, 25) : '',
             botToken: '',
             autoComment: tpl.autoComment, answerMentions: true, welcome: tpl.welcome,
-            visionEnabled: tpl.visionEnabled, visionIntervalSec: 120, onlyWhenLive: true,
+            visionEnabled: tpl.visionEnabled && main.aiEnabled !== false, visionIntervalSec: 120, onlyWhenLive: true,
         };
         teamState.slots.push(slot);
         created.push(slot);
         aiLog('info', `Автосоздан слот «${slot.label}» (${slot.role}): настройки ИИ скопированы с главного, смотрит общий стрим. Осталось вписать его OAuth-токен в карточке блока 9.`);
     }
     if (created.length) {
-        teamState.global.visionEnabled = true;
+        teamState.global.visionEnabled = main.aiEnabled !== false;
         teamState.global.hearAutoReact = true;
         syncSharedBotUsernames();
         saveAiConfig();
-        captureFrameInBackground(main.channel);
+        if (main.aiEnabled !== false) captureFrameInBackground(main.channel);
     }
     return created;
 }
@@ -1205,23 +1207,24 @@ async function handleAiOneClick(req, res) {
         }
         if (body.global) saveTeamFromBody({ global: body.global });
         aiConfig = teamState.slots[0];
-        // Главный бот: сразу комментирует и видит
+        const noAi = aiConfig.aiEnabled === false;
+        // Главный бот: сразу комментирует (и видит, если включён ИИ)
         aiConfig.autoComment = true;
         aiConfig.answerMentions = true;
-        aiConfig.visionEnabled = true;
+        aiConfig.visionEnabled = !noAi;
         aiConfig.onlyWhenLive = true;
         if (!aiConfig.visionIntervalSec) aiConfig.visionIntervalSec = 120;
-        teamState.global.visionEnabled = true;
+        teamState.global.visionEnabled = !noAi;
         teamState.global.hearAutoReact = true;
         // Команда до запрошенного числа (автонастройка слотов)
         const count = Math.min(MAX_AI_SLOTS, Math.max(1, Math.round(+body.count) || 1));
         ensureAutoSlots(count);
         aiConfig = teamState.slots[0];
-        aiConfig.autoComment = true; aiConfig.answerMentions = true; aiConfig.visionEnabled = true;
+        aiConfig.autoComment = true; aiConfig.answerMentions = true; aiConfig.visionEnabled = !noAi;
         syncSharedBotUsernames();
         saveAiConfig();
         // Кадр — сразу, не дожидаясь тика автозрения
-        captureFrameInBackground(aiConfig.channel);
+        if (!noAi) captureFrameInBackground(aiConfig.channel);
         // Запуск всех включённых слотов с токенами (по очереди)
         const results = [];
         for (const slot of teamState.slots) {
@@ -1240,7 +1243,7 @@ async function handleAiOneClick(req, res) {
             }
         }
         const launched = results.filter((r) => r.ok).length;
-        aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; автозрение ВКЛ, реакции на слух ВКЛ`);
+        aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; ${noAi ? 'режим без ИИ (шаблоны), зрение ВЫКЛ' : 'автозрение ВКЛ'}, реакции на слух ВКЛ`);
         return sendJson(res, 200, { ok: launched > 0, results, statuses: teamPayload().statuses, slots: teamPayload().slots, global: publicTeamGlobal(), frame: frameInfo() });
     } catch (e) {
         return sendJson(res, e.status || 400, { error: e.message });

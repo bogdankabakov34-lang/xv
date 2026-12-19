@@ -12,6 +12,7 @@
 
 const crypto = require('crypto');
 const { generateComment } = require('./ai');
+const { generateNoAiComment } = require('./noai');
 
 const IRC_URL = 'wss://irc-ws.chat.twitch.tv:443';
 
@@ -444,13 +445,22 @@ class AiChatBot {
         }
         await this.refreshChannelInfo();
         const ctx = this.buildContext(cfg);
-        const text = await generateComment(cfg, ctx, task);
-        if (!text) { this.log('warn', `ИИ сгенерировал пустой/запрещённый по стоп-словам текст (${reason}) — не отправлено`); return null; }
+        const noAi = cfg.aiEnabled === false;
+        const kind = noAi ? 'Шаблон-бот' : 'ИИ';
+        const text = noAi
+            ? generateNoAiComment(cfg, ctx, task, this.messagesSent)
+            : await generateComment(cfg, ctx, task);
+        if (!text) {
+            this.log('warn', noAi
+                ? `Шаблон-бот не дал текст (${reason})${task.type === 'vision' ? ' — зрение требует ИИ, кадр пропущен' : ''} — не отправлено`
+                : `ИИ сгенерировал пустой/запрещённый по стоп-словам текст (${reason}) — не отправлено`);
+            return null;
+        }
         if (this.state === 'running' && this.ws) {
             this.rawSend(text);
-            this.log('ok', `ИИ (${reason}): ${text}`);
+            this.log('ok', `${kind} (${reason}): ${text}`);
         } else {
-            this.log('info', `ИИ сгенерировал (не отправлено, бот не в чате): ${text}`);
+            this.log('info', `${kind} сгенерировал (не отправлено, бот не в чате): ${text}`);
         }
         return text;
     }
@@ -460,7 +470,10 @@ class AiChatBot {
         if (!this.channelLogin && cfg.channel) { this.channelLogin = String(cfg.channel).toLowerCase(); }
         await this.refreshChannelInfo(true);
         const ctx = this.buildContext(cfg);
-        return generateComment(cfg, ctx, task || { type: 'comment' });
+        const t = task || { type: 'comment' };
+        return cfg.aiEnabled === false
+            ? generateNoAiComment(cfg, ctx, t, this.messagesSent)
+            : generateComment(cfg, ctx, t);
     }
 
     stop() {
