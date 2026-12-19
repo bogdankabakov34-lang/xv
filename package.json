@@ -4,7 +4,9 @@
   "description": "Простая соцсеть с друзьями и постами",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "twitch-growth": "node twitch-growth/server.js",
+    "twitch-cli": "node twitch-growth/cli.js"
   },
   "dependencies": {
     "express": "^4.18.2",

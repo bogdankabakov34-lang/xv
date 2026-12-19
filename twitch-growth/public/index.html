@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Twitch Growth — рост зрителей без накрутки</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">🎬 Twitch&nbsp;Growth</div>
+  <div class="topbar-note">рост реальных зрителей · без ботов и накрутки</div>
+</header>
+
+<div class="warn">
+  ⚠️ <strong>Честно про «накрутку»:</strong> фейковые зрители (боты, прокси, сервисы «+1000 viewers»)
+  нарушают ToS Twitch — канал банят, партнёрку отбирают, а алгоритм перестаёт показывать стрим людям.
+  Эта программа делает обратное: приводит <em>настоящих</em> людей — анонсы, заголовок, время стрима и рейды.
+</div>
+
+<main class="wrap">
+
+  <!-- 1. КАНАЛ -->
+  <section class="card" id="channelCard">
+    <h2>1. Мой канал</h2>
+    <form id="channelForm" class="row">
+      <input id="loginInput" placeholder="Ник канала, напр. shroud" autocomplete="off" required>
+      <button type="submit" class="primary">Проверить канал</button>
+      <label class="check"><input type="checkbox" id="autoRefresh"> автообновление каждые 30 сек</label>
+    </form>
+    <div id="channelOut" class="empty">Введите ник — покажу, в эфире ли вы, сколько зрителей и подписчиков, и составлю план роста под ваш размер канала.</div>
+  </section>
+
+  <!-- 2. ГРАФИК -->
+  <section class="card">
+    <h2>2. Зрители сейчас <span class="hint">(история с момента открытия страницы)</span></h2>
+    <canvas id="chart" width="900" height="220"></canvas>
+    <div id="chartNote" class="hint">Данных пока нет — проверьте канал выше. Если вы в эфире, график будет рисоваться сам при каждом обновлении.</div>
+  </section>
+
+  <!-- 3. ЗАГОЛОВОК -->
+  <section class="card">
+    <h2>3. Оптимизатор заголовка стрима</h2>
+    <p class="hint">Заголовок — главный фактор клика в каталоге Twitch. Хороший: 30–70 символов, есть игра/действие и «хук», без КАПСА и ложных обещаний.</p>
+    <div class="row">
+      <input id="titleInput" placeholder="Напр.: Прохождение Elden Ring с нуля! | День 3 или смерть" style="flex:1">
+    </div>
+    <div id="titleScore"></div>
+    <div id="titleVariants"></div>
+  </section>
+
+  <!-- 4. АНОНСЫ -->
+  <section class="card">
+    <h2>4. Анонсы: скажите всем, что вы в эфире</h2>
+    <p class="hint">Один клик — готовый текст для Telegram, Discord, VK и X. А если впишите webhook/бота (см. README) — программа отправит анонс сама.</p>
+    <div class="grid2">
+      <label>Игра / категория
+        <input id="annGame" placeholder="Напр.: Counter-Strike 2">
+      </label>
+      <label>Когда (градация для поста)
+        <input id="annWhen" placeholder="Напр.: сегодня в 19:00 МСК">
+      </label>
+    </div>
+    <div class="tabs" id="annTabs">
+      <button data-platform="telegram" class="active">Telegram</button>
+      <button data-platform="discord">Discord</button>
+      <button data-platform="vk">VK</button>
+      <button data-platform="x">X (Twitter)</button>
+    </div>
+    <textarea id="annText" rows="7" readonly></textarea>
+    <div class="row">
+      <button id="copyAnn" class="primary">📋 Копировать анонс</button>
+      <span id="copyMsg" class="ok"></span>
+    </div>
+    <details class="sendBox">
+      <summary>Отправить автоматически в Discord / Telegram (необязательно)</summary>
+      <p class="hint">Значения хранятся только в вашем браузере (localStorage), на сервер гитa не уходят логикой программы. Никогда не публикуйте токены бота!</p>
+      <div class="grid2">
+        <label>Discord webhook URL
+          <input id="discordWebhook" placeholder="https://discord.com/api/webhooks/...">
+        </label>
+        <label>Telegram: токен бота
+          <input id="tgToken" placeholder="123456:ABC-DEF...">
+        </label>
+        <label>Telegram: chat_id
+          <input id="tgChat" placeholder="напр. -100123456789">
+        </label>
+      </div>
+      <div class="row">
+        <button id="sendDiscord" type="button">Отправить в Discord</button>
+        <button id="sendTelegram" type="button">Отправить в Telegram</button>
+        <span id="sendMsg"></span>
+      </div>
+    </details>
+  </section>
+
+  <!-- 5. КОГДА СТРИМИТЬ + КАТЕГОРИЯ -->
+  <section class="card">
+    <h2>5. Когда стримить и где брать зрителей</h2>
+    <div class="row">
+      <input id="catInput" placeholder="Игра/категория для анализа, напр. Just Chatting" style="flex:1">
+      <button id="catBtn" type="button" class="primary">Анализировать категорию</button>
+    </div>
+    <div id="catOut" class="empty">Для русскоязычной аудитории пик — будни 19:00–23:00 и выходные 14:00–23:00 по вашему времени. Точнее подскажет кнопка: в крупной категории виднее конкуренция (медиана зрителей), в маленькой — легче удержаться наверху каталога.</div>
+    <h3>Тепловая карта недели <span class="hint">(эвристика для RU-аудитории: зелёное = люди в сети)</span></h3>
+    <div id="heat"></div>
+  </section>
+
+  <!-- 6. ЧЕКЛИСТ -->
+  <section class="card">
+    <h2>6. Чек-лист стрима <span id="checkProgress" class="badge">0%</span></h2>
+    <div class="cols3">
+      <div><h3>До стрима</h3><div id="checkBefore"></div></div>
+      <div><h3>Во время</h3><div id="checkDuring"></div></div>
+      <div><h3>После</h3><div id="checkAfter"></div></div>
+    </div>
+  </section>
+
+  <!-- 7. ИДЕИ -->
+  <section class="card">
+    <h2>7. Идеи контента и рост через рейды</h2>
+    <div class="row">
+      <button id="ideaBtn" type="button" class="primary">🎲 Случайная идея стрима</button>
+      <button id="planBtn" type="button">📅 План на 14 дней</button>
+    </div>
+    <div id="ideaOut" class="empty">Идеи подставляются под вашу игру из шапки канала. Рейды — главный бесплатный источник новых зрителей: стримите у каналов вашего размера в той же категории и рейдьте друг друга после эфира.</div>
+  </section>
+
+</main>
+<footer class="foot">Twitch Growth · данные: Twitch Helix API / decapi.me · не является продуктом Twitch, язык интерфейса — русский</footer>
+<script src="/app.js"></script>
+</body>
+</html>

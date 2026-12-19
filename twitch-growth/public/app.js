@@ -1,0 +1,342 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+let channel = store.get('tg_channel', null);      // последние данные канала
+let history = [];                                  // [{t, viewers}]
+let annPlatform = 'telegram';
+let autoTimer = null;
+
+// ---------------- Канал ----------------
+function fmtUptime(sec) {
+    if (!sec) return '—';
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h > 0 ? `${h} ч ${m} мин` : `${m} мин`;
+}
+function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Этап канала по подписчикам -> персональный план роста
+function growthPlan(ch) {
+    const f = ch.followerCount ?? 0;
+    const plan = [];
+    if (f < 50) {
+        plan.push('Этап «0 → первые зрители»: не гонитесь за каталогом большой игры — стримите в маленькой категории, где вы будете в топе списка.');
+        plan.push('Фиксированное расписание 3–4 раза в неделю в одно время: регулярность — главный сигнал алгоритму и зрителям.');
+        plan.push('Расскажите о стриме друзьям и в своих соцсетях (блок 4 ниже) — первые 3–5 зрителей дают стартовый импульс.');
+    } else if (f < 500) {
+        plan.push('Этап «50 → 500»: клипы! Нарезайте лучшие моменты эфира в короткие видео (TikTok/YouTube Shorts/VK Клипы) со ссылкой на канал — это №1 источник новых подписчиков.');
+        plan.push('Делайте рейды каналам вашего размера в той же категории после эфира и коллабы — зрители перетекают между вами.');
+        plan.push('Следите за медианой категории (блок 5): если медиана 200+, а вас 10 — выбирайте часы с меньшей конкуренцией или соседнюю категорию.');
+    } else if (f < 5000) {
+        plan.push('Этап «500 → 5 000»: серия контента по одной игре/рубрике работает лучше случайных стримов — зрители возвращаются за продолжением.');
+        plan.push('Общайтесь с чатом лично (читайте каждый ник вслух) — удержание сейчас важнее охвата: досматриваемость двигает вас в рекомендациях.');
+        plan.push('Заведите Discord/Telegram-канал и шлите анонсы за час до эфира, а не после начала.');
+    } else {
+        plan.push('Этап «5 000+»: масштабируйте то, что уже залетело: серия, рубрика, гостевые стримы и совместные эфиры с соседями по категории.');
+        plan.push('Мультиязычные заголовки и категории, расписание в описании профиля, VOD с таймкодами ключевых моментов.');
+        plan.push('Смотрите на среднее время просмотра и конверсию в подписку, а не на пиковый онлайн — это метрики партнёрки.');
+    }
+    if (ch.isLive) plan.push(`Сейчас вы в эфире (${ch.viewerCount} зрителей): закрепите в чате ссылку на Discord/соцсеть и попросите клиповать лучшие моменты.`);
+    else plan.push('Сейчас офлайн: запланируйте следующий эфир и отправьте анонс (блок 4) за сутки и за час до начала.');
+    return plan;
+}
+
+function renderChannel(ch) {
+    channel = ch; store.set('tg_channel', ch);
+    const plan = growthPlan(ch).map((p) => `<li>${escapeHtml(p)}</li>`).join('');
+    $('channelOut').innerHTML = `
+      <div class="channelHead">
+        ${ch.avatar ? `<img src="${escapeHtml(ch.avatar)}" alt="" onerror="this.remove()">` : ''}
+        <div>
+          <strong style="font-size:1.25rem">${escapeHtml(ch.displayName || ch.login)}</strong>
+          ${ch.demo ? ' <span class="demoTag">ДЕМО-ДАННЫЕ</span>' : ''}
+          <div style="margin-top:4px">${ch.isLive ? '<span class="liveBadge">● В ЭФИРЕ</span>' : '<span class="offBadge">ОФЛАЙН</span>'}
+          <a href="https://twitch.tv/${encodeURIComponent(ch.login)}" target="_blank" rel="noopener">twitch.tv/${escapeHtml(ch.login)}</a>
+          <span class="hint">· источник: ${escapeHtml(ch.source)}</span></div>
+        </div>
+      </div>
+      ${ch.title ? `<div class="channelTitle">«${escapeHtml(ch.title)}»</div>` : ''}
+      <div class="stats">
+        <div class="stat"><span>Зрителей сейчас</span><b>${ch.viewerCount ?? '—'}</b></div>
+        <div class="stat"><span>Подписчиков</span><b>${ch.followerCount ?? '—'}</b></div>
+        <div class="stat"><span>Категория</span><b style="font-size:1.05rem">${escapeHtml(ch.game || '—')}</b></div>
+        <div class="stat"><span>В эфире уже</span><b>${fmtUptime(ch.uptimeSec)}</b></div>
+      </div>
+      ${ch.demo && ch.note ? `<div class="hint" style="margin-bottom:8px">ℹ️ ${escapeHtml(ch.note)}</div>` : ''}
+      <h3>Ваш план роста</h3>
+      <ul class="planList">${plan}</ul>`;
+    // подтянуть игру/заголовок в анонсы
+    if (ch.game && !$('annGame').value) $('annGame').value = ch.game;
+    if (ch.title && !$('titleInput').value) $('titleInput').value = ch.title;
+    updateAnnouncement();
+}
+
+async function loadChannel() {
+    const login = $('loginInput').value.trim().replace(/^@/, '');
+    if (!login) return;
+    $('channelOut').innerHTML = '<span class="hint">Запрашиваю канал…</span>';
+    try {
+        const r = await fetch(`/api/channel?login=${encodeURIComponent(login)}`);
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Ошибка сети');
+        renderChannel(data);
+        history.push({ t: Date.now(), viewers: data.viewerCount || 0 });
+        if (history.length > 120) history.shift();
+        drawChart();
+    } catch (e) {
+        $('channelOut').innerHTML = `<span class="err">Не удалось проверить канал: ${escapeHtml(e.message)}</span>`;
+    }
+}
+$('channelForm').addEventListener('submit', (e) => { e.preventDefault(); loadChannel(); });
+$('autoRefresh').addEventListener('change', (e) => {
+    clearInterval(autoTimer);
+    if (e.target.checked) autoTimer = setInterval(loadChannel, 30000);
+});
+
+// ---------------- График ----------------
+function drawChart() {
+    const cv = $('chart'); const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height, pad = 34;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = '#2f2f35'; ctx.fillStyle = '#adadb8'; ctx.font = '11px sans-serif';
+    if (!history.length) { ctx.fillText('Нет данных', pad, 24); return; }
+    const max = Math.max(...history.map((p) => p.viewers), 5);
+    for (let i = 0; i <= 4; i++) {
+        const y = pad + (H - 2 * pad) * (1 - i / 4);
+        ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - 10, y); ctx.stroke();
+        ctx.fillText(String(Math.round((max * i) / 4)), 4, y + 4);
+    }
+    ctx.strokeStyle = '#9146ff'; ctx.lineWidth = 2.5; ctx.beginPath();
+    history.forEach((p, i) => {
+        const x = pad + (W - pad - 14) * (history.length === 1 ? 1 : i / (history.length - 1));
+        const y = pad + (H - 2 * pad) * (1 - p.viewers / max);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    $('chartNote').textContent = `Точек: ${history.length}, максимум: ${max}. Обновлено: ${new Date().toLocaleTimeString('ru-RU')}`;
+}
+
+// ---------------- Оптимизатор заголовка ----------------
+function scoreTitle(title) {
+    const t = (title || '').trim();
+    const crit = [];
+    const len = t.length;
+    crit.push({ name: 'Длина (30–70)', v: len === 0 ? 0 : len < 30 ? 40 : len <= 70 ? 100 : Math.max(30, 100 - (len - 70)) });
+    const upper = (t.match(/[A-ZА-ЯЁ]/g) || []).length, letters = (t.match(/[A-Za-zА-Яа-яЁё]/g) || []).length || 1;
+    crit.push({ name: 'Без КАПСА', v: upper / letters > 0.5 ? 10 : 100 });
+    crit.push({ name: 'Хук / вопрос / цифре', v: /[?]|день\s*\d|#?\d|серия|с нуля|челлендж|марафон|без|вместе|по заявкам/i.test(t) ? 100 : 35 });
+    const emoji = (t.match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu) || []).length;
+    crit.push({ name: 'Эмодзи в меру (0–2)', v: emoji <= 2 ? 100 : emoji <= 4 ? 60 : 25 });
+    crit.push({ name: 'Нет ложного кликбейта', v: /\b(бесплатно|розыгрыш|выиграй|1000\s*баксов|шара)\b/i.test(t) && !/розыгрыш|бесплатно/i.test($('annGame')?.value || '') ? 30 : 100 });
+    const total = Math.round(crit.reduce((a, c) => a + c.v, 0) / crit.length);
+    return { total, crit };
+}
+function renderTitle() {
+    const t = $('titleInput').value;
+    if (!t.trim()) { $('titleScore').innerHTML = ''; $('titleVariants').innerHTML = ''; return; }
+    const { total, crit } = scoreTitle(t);
+    $('titleScore').innerHTML = `<div style="margin-top:10px"><strong>Оценка: ${total}/100</strong> ${total >= 75 ? '✅ отличный заголовок' : total >= 50 ? '🆗 рабочий, есть куда улучшить' : '⚠️ слабый — посмотрите критерии ниже'}</div>
+      <div class="scorebar"><div class="scorefill" style="width:${total}%"></div></div>
+      ${crit.map((c) => `<div class="crit"><span>${c.name}</span><span class="bar"><i style="width:${c.v}%"></i></span><span>${c.v}</span></div>`).join('')}`;
+    const game = $('annGame').value.trim() || channel?.game || '[игра]';
+    const clean = t.replace(/[!]{2,}/g, '!').replace(/\s+/g, ' ').trim();
+    const variants = [
+        `${clean} | ${game}`,
+        `🔥 ${clean} — заходите в чат!`,
+        `${game} | ${clean.charAt(0).toUpperCase() + clean.slice(1)}`,
+    ].filter((v, i, a) => a.indexOf(v) === i);
+    $('titleVariants').innerHTML = '<h3>Варианты (клик — подставить):</h3>' +
+        variants.map((v) => `<div class="variant" data-v="${escapeHtml(v)}">${escapeHtml(v)}</div>`).join('');
+    document.querySelectorAll('.variant').forEach((el) => el.addEventListener('click', () => {
+        $('titleInput').value = el.dataset.v; renderTitle(); updateAnnouncement();
+    }));
+}
+$('titleInput').addEventListener('input', () => { renderTitle(); updateAnnouncement(); });
+
+// ---------------- Анонсы ----------------
+const ANN_TEMPLATES = {
+    telegram: ({ login, title, game, whenText }) => `🔴 ${login} в эфире!\n\n🎮 ${title || 'Стрим начался'}\n${game ? `Категория: ${game}\n` : ''}${whenText ? `🕗 ${whenText}\n` : ''}\n👉 https://twitch.tv/${login}\n\nЗаглядывайте в чат — будем рады каждому 💜`,
+    discord: ({ login, title, game, whenText }) => `🔴 **${login} в эфире!**\n\n🎮 ${title || 'Стрим начался'}${game ? `\nКатегория: ${game}` : ''}${whenText ? `\n🕗 ${whenText}` : ''}\n\n👉 https://twitch.tv/${login}`,
+    vk: ({ login, title, game, whenText }) => `Друзья, я в эфире на Twitch! 🎬\n\n${title || 'Стрим начался'}${game ? `\nИграем в: ${game}` : ''}${whenText ? `\nКогда: ${whenText}` : ''}\n\nСмотреть: https://twitch.tv/${login}\nБуду рад вашим сообщениям в чате!`,
+    x: ({ login, title, game }) => `🔴 LIVE на Twitch: ${title || 'стрим начался'}${game ? ` | ${game}` : ''} — заходите! https://twitch.tv/${login} #twitch #стрим`,
+};
+function currentAnnData() {
+    return {
+        login: (channel?.login || $('loginInput').value.trim().replace(/^@/, '') || 'ваш_канал'),
+        title: $('titleInput').value.trim(),
+        game: $('annGame').value.trim(),
+        whenText: $('annWhen').value.trim(),
+    };
+}
+function updateAnnouncement() {
+    $('annText').value = ANN_TEMPLATES[annPlatform](currentAnnData());
+}
+$('annTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    annPlatform = btn.dataset.platform;
+    document.querySelectorAll('#annTabs button').forEach((b) => b.classList.toggle('active', b === btn));
+    updateAnnouncement();
+});
+['annGame', 'annWhen'].forEach((id) => $(id).addEventListener('input', () => { updateAnnouncement(); renderTitle(); }));
+$('copyAnn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('annText').value); $('copyMsg').innerHTML = '<span class="ok">Скопировано ✅</span>'; }
+    catch { $('annText').select(); document.execCommand('copy'); $('copyMsg').innerHTML = '<span class="ok">Скопировано ✅</span>'; }
+    setTimeout(() => ($('copyMsg').textContent = ''), 2500);
+});
+
+// автоотправка анонсов (webhook/токены — только из localStorage этого браузера)
+['discordWebhook', 'tgToken', 'tgChat'].forEach((id) => {
+    $(id).value = store.get('tg_' + id, '');
+    $(id).addEventListener('input', () => store.set('tg_' + id, $(id).value.trim()));
+});
+async function sendAnnounce(platform) {
+    const msg = $('sendMsg');
+    msg.innerHTML = '<span class="hint">Отправляю…</span>';
+    const d = currentAnnData();
+    const body = { platform, ...d };
+    if (platform === 'discord') body.webhookUrl = $('discordWebhook').value.trim();
+    if (platform === 'telegram') { body.botToken = $('tgToken').value.trim(); body.chatId = $('tgChat').value.trim(); }
+    try {
+        const r = await fetch('/api/announce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await r.json();
+        msg.innerHTML = r.ok ? `<span class="ok">Анонс ушёл в ${platform} ✅</span>` : `<span class="err">${escapeHtml(data.error)}</span>`;
+    } catch (e) { msg.innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`; }
+}
+$('sendDiscord').addEventListener('click', () => sendAnnounce('discord'));
+$('sendTelegram').addEventListener('click', () => sendAnnounce('telegram'));
+
+// ---------------- Категория / рейды ----------------
+$('catBtn').addEventListener('click', async () => {
+    const game = $('catInput').value.trim() || channel?.game || $('annGame').value.trim();
+    if (!game) { $('catOut').innerHTML = '<span class="err">Укажите игру или сначала проверьте канал.</span>'; return; }
+    $('catInput').value = game;
+    $('catOut').innerHTML = '<span class="hint">Анализирую категорию…</span>';
+    try {
+        const r = await fetch(`/api/category?game=${encodeURIComponent(game)}`);
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        let html = `<div class="idea"><strong>${escapeHtml(d.game)}</strong> · <a href="${escapeHtml(d.directoryUrl)}" target="_blank" rel="noopener">открыть категорию на Twitch ↗</a>`;
+        if (d.demo) html += `<div class="hint">${escapeHtml(d.note || '')}</div>`;
+        html += '</div>';
+        if (d.stats) {
+            const small = d.stats.smallChannels || [];
+            html += `<p>В топе категории живые каналы: <b>${d.stats.liveChannels}</b>, суммарно зрителей <b>${d.stats.totalViewers}</b>, медиана <b>${d.stats.medianViewers}</b>. `
+                + (d.stats.medianViewers > 300
+                    ? 'Категория крупная: пробиваться в каталоге тяжело — стримите в спокойные часы (см. тепловую карту) или берите соседнюю, меньшую категорию.'
+                    : 'Категория по силам маленькому каналу: в прайм-тайм реально попасть наверх каталога.') + '</p>';
+            if (small.length) {
+                html += '<h3>Кандидаты на рейд/коллаб (3–60 зрителей — рейд от вас заметят и часто ответят взаимностью):</h3>' +
+                    small.map((s) => `<a class="smallCh" href="https://twitch.tv/${encodeURIComponent(s.login)}" target="_blank" rel="noopener">${escapeHtml(s.displayName)} · 👁 ${s.viewerCount}</a>`).join('');
+            }
+        } else {
+            html += '<p class="hint">Совет по рейдам без API: откройте категорию по ссылке выше, отсортируйте по зрителям и найдите каналы на 5–50 зрителей — это ваш круг для взаимных рейдов и совместных стримов.</p>';
+        }
+        $('catOut').innerHTML = html;
+    } catch (e) {
+        $('catOut').innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`;
+    }
+});
+
+// Тепловая карта: эвристика RU-аудитории (часы в локальном времени зрителя)
+function heatValue(day, hour) {
+    const weekend = day === 0 || day === 6;
+    if (hour >= 19 && hour <= 22) return 3;
+    if (weekend && hour >= 14 && hour <= 18) return 3;
+    if (hour >= 12 && hour <= 17) return weekend ? 2 : 1;
+    if (hour >= 23) return hour <= 23 ? 2 : 0;
+    if (hour < 9) return 0;
+    return 1;
+}
+(function renderHeat() {
+    const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+    const hours = [10, 12, 14, 16, 18, 19, 20, 21, 22, 23];
+    let html = '<table class="heatTable"><tr><th></th>' + hours.map((h) => `<th>${h}:00</th>`).join('') + '</tr>';
+    days.forEach((d, i) => {
+        html += `<tr><th>${d}</th>` + hours.map((h) => `<td class="cell${heatValue(i + 1, h)}">${heatValue(i + 1, h) === 3 ? '★' : ''}</td>`).join('') + '</tr>';
+    });
+    $('heat').innerHTML = html + '</table><div class="hint">★ — лучшее время для RU Twitch. Подбирайте часы, когда вы сможете стримить регулярно, а не разово.</div>';
+})();
+
+// ---------------- Чек-лист ----------------
+const CHECKS = {
+    checkBefore: [
+        'Заголовок по оптимизатору (блок 3), категория и теги выставлены',
+        'Анонс в Telegram/Discord/VK за 1 час (блок 4)',
+        'Сцена, свет, звук и микрофон проверены (тестовый эфир 30 сек)',
+        'Расписание стримов заполнено в профиле Twitch',
+    ],
+    checkDuring: [
+        'Поприветствовал каждого, кто зашёл (читайте ники вслух)',
+        'Закрепил ссылку на Telegram/Discord в чате',
+        'Попросил клиповать лучшие моменты',
+        'В конце — рейд каналу вашего размера (блок 5)',
+    ],
+    checkAfter: [
+        'Нарезал 2–3 клипа и выложил в Shorts/Клипы со ссылкой на канал',
+        'Поблагодарил рейдеров и новых подписчиков лично',
+        'Записал, что сработало: пик онлайна, тема, игра — для следующего плана',
+        'Анонсировал следующий эфир в соцсетях',
+    ],
+};
+function renderChecks() {
+    const saved = store.get('tg_checks', {});
+    let total = 0, done = 0;
+    for (const [boxId, items] of Object.entries(CHECKS)) {
+        $(boxId).innerHTML = items.map((text, i) => {
+            const key = `${boxId}_${i}`; total++;
+            const isDone = Boolean(saved[key]); if (isDone) done++;
+            return `<label class="checkItem ${isDone ? 'done' : ''}"><input type="checkbox" data-key="${key}" ${isDone ? 'checked' : ''}><span>${escapeHtml(text)}</span></label>`;
+        }).join('');
+    }
+    $('checkProgress').textContent = `${total ? Math.round((done / total) * 100) : 0}%`;
+    document.querySelectorAll('.checkItem input').forEach((cb) => cb.addEventListener('change', () => {
+        const s = store.get('tg_checks', {}); s[cb.dataset.key] = cb.checked; store.set('tg_checks', s); renderChecks();
+    }));
+}
+renderChecks();
+
+// ---------------- Идеи и план ----------------
+const IDEAS = [
+    'Стрим по заявкам чата: зрители голосуют за игру/задание каждый час.',
+    'Челлендж «проиграл — штраф»: проигрыш = отжимания / смена скина / колесо фортуны из чата.',
+    'Прохождение с нуля хардкор-режима: серия по дням, прогресс сохраняйте в заголовке («День 3»).',
+    'Совместный стрим с каналом вашего размера из той же категории (коллаб расширяет аудиторию вдвое).',
+    '«Разбор с чатом»: зрители присылают свои клипы/ре plays — разберите вместе после игры.',
+    'Тематический вечер: только сюжетные миссии / только катсцены с обсуждением / лор-вечер.',
+    'Турнир для зрителей в вашей игре: анонс за неделю, приз — роль в Discord и совместный стрим.',
+    'Реакции и обсуждение новостей игры с чатом после основного стрима (30 минут).',
+];
+$('ideaBtn').addEventListener('click', () => {
+    const game = $('annGame').value.trim() || channel?.game || '';
+    const idea = IDEAS[Math.floor(Math.random() * IDEAS.length)];
+    $('ideaOut').innerHTML = `<div class="idea">💡 ${escapeHtml(idea)}${game ? `<br><span class="hint">Под вашу категорию «${escapeHtml(game)}»: адаптируйте идею под её механики и обязательно укажите игру в заголовке.</span>` : ''}</div>`;
+});
+$('planBtn').addEventListener('click', () => {
+    const game = $('annGame').value.trim() || channel?.game || 'вашей игры';
+    const days = [
+        'День 1–2: обычный стрим в прайм-тайм (точка отсчёта) — замерьте средний онлайн и конверсию в подписку.',
+        'День 3–4: клипы с прошлого стрима в Shorts/Клипы (по 2 в день) + анонс следующего эфира.',
+        'День 5: коллаб или взаимный рейд с каналом вашего размера из категории.',
+        'День 6–7: тематический/челлендж-стрим из генератора идей выше; анонс за сутки.',
+        'День 8–10: повторите формат, который дал лучший пик онлайна; остальные идеи отложите.',
+        'День 11–12: гостевой сегмент/турнир для зрителей; сбор вопросов чата на следующий эфир.',
+        'День 13–14: подведите итоги в соцсетях (цифры, лучшие клипы), спланируйте игры рубрики на месяц по категории «' + game + '».',
+    ];
+    $('ideaOut').innerHTML = '<div class="idea"><strong>План на 14 дней:</strong><ul class="planList">' +
+        days.map((d) => `<li>${escapeHtml(d)}</li>`).join('') + '</ul></div>';
+});
+
+// ---------------- Инициализация ----------------
+if (channel?.login) {
+    $('loginInput').value = channel.login;
+    renderChannel(channel);
+}
+if (channel?.title && !$('titleInput').value) $('titleInput').value = channel.title;
+renderTitle();
+updateAnnouncement();
+drawChart();
