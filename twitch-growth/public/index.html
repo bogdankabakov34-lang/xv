@@ -246,6 +246,83 @@
     <pre id="aiLogs" class="logbox">Логов пока нет.</pre>
   </section>
 
+  <!-- 9. ЗРЕНИЕ, СЛУХ, КОМАНДА ДО 10 ИИ -->
+  <section class="card" id="team">
+    <h2>9. 👁🎧 Зрение, слух и команда до 10 ИИ <span id="teamRunningBadge" class="badge st-stopped">0 в чате</span></h2>
+    <p class="hint">У всех ботов команды — <b>общие глаза и уши</b>: один кадр стрима и один транскрипт реплик стримера.
+    Зато сервер следит за порядком: в чат пишет <b>только один бот за раз</b> и не чаще глобального интервала,
+    приветствие нового зрителя делает один бот, а не десять. У каждого слота — свои Twitch-аккаунт, API-ключ, модель и роль.
+    Имена ботов обязаны содержать <code>bot</code>/<code>ai</code> — зрители видят открытых ИИ-ассистентов, а не «толпу зрителей».</p>
+
+    <h3>👁 Зрение: бот видит стрим</h3>
+    <div class="cols3" style="grid-template-columns: 1.2fr 1fr">
+      <div>
+        <img id="framePreview" class="framePreview" alt="Кадр стрима" style="display:none">
+        <div id="frameDrop" class="dropZone">
+          Перетащите скриншот сюда или вставьте из буфера (Ctrl+V)<br>
+          <input type="file" id="frameFile" accept="image/*" style="margin-top:8px">
+        </div>
+        <div id="frameInfo" class="hint" style="margin-top:6px">Кадра пока нет. Кадры уходят в ваш ИИ-провайдер — не загружайте скриншоты с личными данными и секретами на экране.</div>
+      </div>
+      <div>
+        <div class="toggles">
+          <label class="check"><input type="checkbox" id="gVisionEnabled"> Автозрение: бот сам берёт кадры с Twitch и комментирует, когда картинка изменилась</label>
+          <label class="check"><input type="checkbox" id="gHearReact"> Слух: бот живо реагирует на новые реплики стримера</label>
+        </div>
+        <label>Глобальный интервал между сообщениями любых ботов, сек (15–600)
+          <input id="gIntervalSec" type="number" min="15" max="600" step="5" value="45">
+        </label>
+        <div class="row" style="margin-top:10px">
+          <button type="button" id="captureBtn">📸 Взять кадр с Twitch</button>
+          <button type="button" id="visionPreviewBtn">👀 ИИ смотрит на кадр</button>
+          <button type="button" id="visionCommentBtn" class="primary">💬 Комментарий по кадру в чат</button>
+        </div>
+        <p class="hint">Нужна мультимодальная модель: GPT-4o/GPT-5 mini-класс, Claude, Gemini или локальная vision-модель (llava и т.п. в Ollama). Текстовый <code>gpt-4o-mini</code> кадры тоже понимает, а вот чисто текстовые модели вернут ошибку — смотрите лог.</p>
+        <div id="visionOut"></div>
+      </div>
+    </div>
+
+    <h3>🎧 Слух: бот слышит стримера</h3>
+    <p class="hint">Браузер записывает звук кусками по 20 секунд и отправляет их на распознавание (Whisper-совместимый API).
+    Источник «вкладка/экран» в Chrome: при выборе вкладки включите «Поделиться звуком вкладки». Либо выберите микрофон, либо загрузите аудиофайл.
+    Распознанные реплики стримера попадают в контекст всех ботов команды.</p>
+    <div class="grid2">
+      <label>STT Base URL (пусто = провайдер главного слота)
+        <input id="sttBaseUrl" placeholder="напр. http://localhost:8000/v1 — локальный Whisper-сервер">
+      </label>
+      <label>STT модель
+        <input id="sttModel" placeholder="whisper-1">
+      </label>
+      <label>STT API-ключ (пусто = ключ главного слота)
+        <input id="sttApiKey" type="password" autocomplete="off" placeholder="">
+      </label>
+      <label>Источник звука в браузере
+        <select id="hearSource">
+          <option value="screen">Звук вкладки / окна / экрана</option>
+          <option value="mic">Микрофон</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" id="hearBtn" class="primary">🎧 Начать слушать</button>
+      <span id="hearStatus" class="hint">Не слушаю</span>
+      <input type="file" id="audioFile" accept="audio/*" style="flex:1">
+      <button type="button" id="transcribeFileBtn">🎧 Распознать файл</button>
+    </div>
+    <div id="transcriptList" class="hint">Реплик стримера пока нет.</div>
+
+    <h3>🤖 Команда: до 10 ИИ-аккаунтов</h3>
+    <div class="row">
+      <button type="button" id="addSlotBtn">➕ Добавить ИИ-аккаунт</button>
+      <button type="button" id="saveTeamBtn">💾 Сохранить команду</button>
+      <button type="button" id="startAllBtn" class="primary">▶️ Запустить всех включённых</button>
+      <button type="button" id="stopAllBtn">⏹ Остановить всех</button>
+      <span id="teamMsg"></span>
+    </div>
+    <div id="slotsContainer"></div>
+    <p class="hint">Роли — шаблоны характера и разрешений: 🎙 комментатор, 🛡 модератор-помощник (отвечает по правилам; сам никого не банит), ❓ FAQ, 👁 аналитик (зрение), 🎧 слушатель (реагирует на реплики), 📣 хайп. После выбора роли поля можно поправить вручную. Кнопки запуска каждого слота сначала сохраняют всю команду.</p>
+  </section>
+
 </main>
 <footer class="foot">Twitch Growth · данные: Twitch Helix API / decapi.me · не является продуктом Twitch, язык интерфейса — русский</footer>
 <script src="/app.js"></script>

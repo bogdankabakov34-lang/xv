@@ -25,8 +25,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
-const { PROVIDER_PRESETS, aiChat, validateBaseUrl } = require('./ai');
-const { AiChatBot } = require('./bot');
+const { PROVIDER_PRESETS, aiChat, transcribeAudio, validateBaseUrl } = require('./ai');
+const { AiChatBot, fetchStreamFrame } = require('./bot');
 
 const PORT = process.env.PORT || 3100;
 const HOST = '0.0.0.0';
@@ -102,12 +102,12 @@ function sendJson(res, status, obj) {
     res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = 64 * 1024) {
     return new Promise((resolve, reject) => {
         let data = '';
         req.on('data', (chunk) => {
             data += chunk;
-            if (data.length > 64 * 1024) reject(new Error('Тело запроса слишком большое'));
+            if (data.length > maxBytes) reject(new Error('Тело запроса слишком большое'));
         });
         req.on('end', () => {
             try { resolve(data ? JSON.parse(data) : {}); }
@@ -398,6 +398,18 @@ function defaultAiConfig() {
         onlyWhenLive: true,
         autoIntervalSec: 300,
         silenceSec: 180,
+        // зрение: комментировать кадры стрима (нужна мультимодальная модель)
+        visionEnabled: false,
+        visionIntervalSec: 120,
+        // слух: распознавание речи (Whisper-совместимый STT; значения можно переопределить глобально в блоке 9)
+        sttBaseUrl: process.env.AI_STT_BASE_URL || '',
+        sttModel: process.env.AI_STT_MODEL || 'whisper-1',
+        sttApiKey: process.env.AI_STT_API_KEY || '',
+        // поля слота команды (до 10 ИИ-аккаунтов)
+        id: 'main',
+        label: 'Основной',
+        role: 'commentator',
+        enabled: true,
     };
 }
 
@@ -418,6 +430,7 @@ function saveAiConfig() {
     try {
         fs.writeFileSync(AI_CONFIG_FILE, JSON.stringify(aiConfig, null, 2), { mode: 0o600 });
         try { fs.chmodSync(AI_CONFIG_FILE, 0o600); } catch {}
+        saveTeamState(); // ai-bots.json (все слоты команды) — те же права 0600
     } catch (e) {
         throw new Error(`Не удалось сохранить ai-config.json: ${e.message}`);
     }
@@ -425,12 +438,13 @@ function saveAiConfig() {
 
 function maskSecret(v) { return v ? '••••' + String(v).slice(-4) : ''; }
 
-function publicAiConfig() {
-    const { apiKey, botToken, ...rest } = aiConfig;
+function publicAiConfig(cfg = aiConfig) {
+    const { apiKey, botToken, sttApiKey, ...rest } = cfg || {};
     return {
         ...rest,
         apiKeySet: Boolean(apiKey), apiKeyMasked: maskSecret(apiKey),
         botTokenSet: Boolean(botToken), botTokenMasked: maskSecret(botToken),
+        sttApiKeySet: Boolean(sttApiKey), sttApiKeyMasked: maskSecret(sttApiKey),
     };
 }
 
@@ -439,19 +453,25 @@ const clampNum = (v, min, max, dflt) => {
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
 };
 
-/** Слить входящий конфиг (из интерфейса) в текущий. Пустые секреты = «оставить как есть». */
-function mergeAiConfig(incoming = {}) {
+const AI_ROLES = ['commentator', 'moderator', 'faq', 'analyst', 'listener', 'hype', 'custom'];
+
+/** Слить входящий конфиг (из интерфейса) в базовый (по умолчанию — главный). Пустые секреты = «оставить как есть». */
+function mergeAiConfig(incoming = {}, base = aiConfig) {
     const src = incoming || {};
-    const next = { ...aiConfig };
+    const next = { ...(base || aiConfig) };
     const str = (key, max) => {
         if (typeof src[key] === 'string') next[key] = src[key].trim().slice(0, max);
     };
     if (typeof src.provider === 'string' && PROVIDER_PRESETS[src.provider]) next.provider = src.provider;
     str('baseUrl', 300); str('model', 120); str('persona', 2000); str('contextText', 6000); str('stopWords', 500);
+    str('sttBaseUrl', 300); str('sttModel', 120); str('label', 60);
+    if (typeof src.role === 'string' && AI_ROLES.includes(src.role)) next.role = src.role;
+    if (typeof src.enabled === 'boolean') next.enabled = src.enabled;
     if (typeof src.temperature !== 'undefined') next.temperature = clampNum(src.temperature, 0, 2, 0.7);
     if (typeof src.autoIntervalSec !== 'undefined') next.autoIntervalSec = Math.round(clampNum(src.autoIntervalSec, 60, 1800, 300));
     if (typeof src.silenceSec !== 'undefined') next.silenceSec = Math.round(clampNum(src.silenceSec, 30, 1800, 180));
-    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive']) {
+    if (typeof src.visionIntervalSec !== 'undefined') next.visionIntervalSec = Math.round(clampNum(src.visionIntervalSec, 30, 900, 120));
+    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled']) {
         if (typeof src[k] === 'boolean') next[k] = src[k];
     }
     // Бот и канал — логины Twitch
@@ -470,7 +490,10 @@ function mergeAiConfig(incoming = {}) {
     else if (typeof src.apiKey === 'string' && src.apiKey.trim()) next.apiKey = src.apiKey.trim();
     if (src.clearBotToken === true) next.botToken = '';
     else if (typeof src.botToken === 'string' && src.botToken.trim()) next.botToken = src.botToken.trim().replace(/^oauth:/i, 'oauth:');
+    if (src.clearSttApiKey === true) next.sttApiKey = '';
+    else if (typeof src.sttApiKey === 'string' && src.sttApiKey.trim()) next.sttApiKey = src.sttApiKey.trim();
     if (next.baseUrl) validateBaseUrl(next.baseUrl); // https, http — только localhost
+    if (next.sttBaseUrl) validateBaseUrl(next.sttBaseUrl);
     return next;
 }
 
@@ -482,11 +505,201 @@ function aiLog(level, message) {
     console.log(`[AI:${level}] ${message}`);
 }
 
-const aiBot = new AiChatBot({
-    getConfig: () => aiConfig,
-    getChannel: (login) => getChannelData(login),
-    log: aiLog,
-});
+// ---------- Команда до 10 ИИ-аккаунтов ----------
+// Слоты хранятся в ai-bots.json (0600, в git не попадает). Слот №1 — он же
+// «главный» конфиг выше (ai-config.json) для совместимости со старым блоком 8.
+// Все боты делят teamShared: очередь отправки, глобальный интервал между
+// сообщениями ЛЮБОГО бота, последний кадр стрима, общий транскрипт слуха.
+const AI_BOTS_FILE = path.join(__dirname, 'ai-bots.json');
+const MAX_AI_SLOTS = 10;
+
+function defaultTeamGlobal() {
+    return {
+        intervalSec: 45,          // минимум между сообщениями любых ботов команды
+        visionEnabled: false,     // мастер-выключатель зрения (у слота ещё нужен visionEnabled)
+        hearAutoReact: false,     // реагировать комментарием на новые реплики стримера
+        sttBaseUrl: process.env.AI_STT_BASE_URL || '',
+        sttModel: process.env.AI_STT_MODEL || 'whisper-1',
+        sttApiKey: process.env.AI_STT_API_KEY || '',
+    };
+}
+
+function loadTeamState() {
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(AI_BOTS_FILE, 'utf8')); } catch { /* ещё не создавался */ }
+    if (saved && Array.isArray(saved.slots) && saved.slots.length) {
+        const slots = saved.slots.slice(0, MAX_AI_SLOTS).map((s, i) => ({
+            ...defaultAiConfig(), ...(s || {}),
+            id: String((s && s.id) || ('slot' + (i + 1))).slice(0, 30),
+            label: String((s && s.label) || ('ИИ-' + (i + 1))).slice(0, 60),
+            role: AI_ROLES.includes(s && s.role) ? s.role : 'commentator',
+            enabled: !s || s.enabled !== false,
+            apiKey: (s && s.apiKey) || '',
+            botToken: (s && s.botToken) || '',
+        }));
+        return { slots, global: { ...defaultTeamGlobal(), ...(saved.global || {}) } };
+    }
+    if (!aiConfig.id) aiConfig.id = 'main';
+    if (!aiConfig.label) aiConfig.label = 'Основной';
+    return { slots: [aiConfig], global: defaultTeamGlobal() };
+}
+
+let teamState = loadTeamState();
+aiConfig = teamState.slots[0];
+
+function saveTeamState() {
+    try {
+        fs.writeFileSync(AI_BOTS_FILE, JSON.stringify(teamState, null, 2), { mode: 0o600 });
+        try { fs.chmodSync(AI_BOTS_FILE, 0o600); } catch {}
+    } catch { /* saveAiConfig выше уже покажет ошибку записи основного файла */ }
+}
+
+function syncMainSlot() {
+    const idx = teamState.slots.findIndex((s) => s.id === aiConfig.id);
+    if (idx >= 0) teamState.slots[idx] = aiConfig;
+    else teamState.slots[0] = aiConfig;
+}
+
+const teamShared = {
+    frame: null,
+    transcript: [],
+    welcomed: new Set(),
+    botUsernames: new Set(),
+    introClaimed: null,
+    lastGlobalSentAt: 0,
+    lastVisionHash: '',
+    queue: Promise.resolve(),
+    getGlobal: () => teamState.global,
+};
+
+function syncSharedBotUsernames() {
+    teamShared.botUsernames = new Set(teamState.slots.map((s) => (s.botUsername || '').toLowerCase()).filter(Boolean));
+}
+syncSharedBotUsernames();
+
+function slotById(id) { return teamState.slots.find((s) => s.id === id) || null; }
+
+const botInstances = new Map();
+function ensureBot(slotOrId) {
+    const slot = typeof slotOrId === 'string' ? slotById(slotOrId) : slotOrId;
+    const target = slot || teamState.slots[0];
+    let bot = botInstances.get(target.id);
+    if (!bot) {
+        bot = new AiChatBot({
+            getConfig: () => slotById(target.id) || target,
+            getChannel: (login) => getChannelData(login),
+            log: (level, message) => aiLog(level, `[${(slotById(target.id) || target).label || target.id}] ${message}`),
+            shared: teamShared,
+            label: target.label,
+        });
+        botInstances.set(target.id, bot);
+    }
+    bot.label = target.label || bot.label;
+    if (teamShared.frame) bot.frame = teamShared.frame;
+    return bot;
+}
+function mainBot() { return ensureBot(teamState.slots[0]); }
+// Совместимость со старыми маршрутами блока 8
+const aiBot = mainBot();
+
+function addTranscriptGlobal(text) {
+    const t = String(text || '').trim().slice(0, 500);
+    if (!t) return null;
+    const entry = { text: t, ts: Date.now() };
+    teamShared.transcript.push(entry);
+    if (teamShared.transcript.length > 40) teamShared.transcript.shift();
+    for (const bot of botInstances.values()) bot.addTranscript(t);
+    return entry;
+}
+
+function frameInfo() {
+    const f = teamShared.frame;
+    if (!f) return null;
+    return { source: f.source || 'кадр', ts: f.ts || null, hash: f.hash || '', mimeType: f.mimeType || 'image/jpeg' };
+}
+
+function publicTeamGlobal() {
+    const { sttApiKey, ...rest } = teamState.global;
+    return { ...rest, sttApiKeySet: Boolean(sttApiKey), sttApiKeyMasked: maskSecret(sttApiKey) };
+}
+
+function runningBots() {
+    return teamState.slots
+        .map((s) => ({ slot: s, bot: ensureBot(s) }))
+        .filter(({ bot }) => bot.status.state === 'running');
+}
+let hearRoundRobin = 0;
+function pickRunningBot(preferredId) {
+    const running = runningBots();
+    if (!running.length) return null;
+    if (preferredId) {
+        const found = running.find(({ slot }) => slot.id === preferredId);
+        if (found) return found;
+    }
+    if (running.length === 1) return running[0];
+    hearRoundRobin = (hearRoundRobin + 1) % running.length;
+    return running[hearRoundRobin];
+}
+
+/** Сохранить слоты+глобал из тела запроса (используется config/start-all). */
+function saveTeamFromBody(body = {}) {
+    const incomingSlots = Array.isArray(body.slots) ? body.slots : null;
+    if (incomingSlots) {
+        if (incomingSlots.length > MAX_AI_SLOTS) throw new Error(`Максимум ${MAX_AI_SLOTS} ИИ-аккаунтов`);
+        if (!incomingSlots.length) throw new Error('Нужен хотя бы один слот');
+        const seenUsernames = new Set();
+        const newSlots = incomingSlots.map((inc, i) => {
+            const id = String((inc && inc.id) || ('slot' + (i + 1))).slice(0, 30);
+            const base = slotById(id) || defaultAiConfig();
+            const merged = mergeAiConfig(inc || {}, base);
+            merged.id = id;
+            merged.label = String((inc && inc.label) || base.label || ('ИИ-' + (i + 1))).trim().slice(0, 60) || ('ИИ-' + (i + 1));
+            if (typeof (inc && inc.enabled) === 'boolean') merged.enabled = inc.enabled;
+            const uname = (merged.botUsername || '').toLowerCase();
+            if (uname) {
+                if (seenUsernames.has(uname)) throw new Error(`Дублирующийся ник бота «${uname}»: у каждого из 10 аккаунтов должен быть свой Twitch-аккаунт`);
+                seenUsernames.add(uname);
+            }
+            return merged;
+        });
+        // Останавливаем ботов удалённых слотов
+        for (const old of teamState.slots) {
+            if (!newSlots.some((s) => s.id === old.id)) { try { ensureBot(old).stop(); } catch {} botInstances.delete(old.id); }
+        }
+        teamState = { ...teamState, slots: newSlots };
+        aiConfig = teamState.slots[0];
+    }
+    if (body.global && typeof body.global === 'object') {
+        const g = { ...teamState.global };
+        const src = body.global;
+        if (typeof src.intervalSec !== 'undefined') g.intervalSec = Math.round(clampNum(src.intervalSec, 15, 600, 45));
+        if (typeof src.visionEnabled === 'boolean') g.visionEnabled = src.visionEnabled;
+        if (typeof src.hearAutoReact === 'boolean') g.hearAutoReact = src.hearAutoReact;
+        if (typeof src.sttBaseUrl === 'string') g.sttBaseUrl = src.sttBaseUrl.trim().slice(0, 300);
+        if (typeof src.sttModel === 'string') g.sttModel = src.sttModel.trim().slice(0, 120);
+        if (src.clearSttApiKey === true) g.sttApiKey = '';
+        else if (typeof src.sttApiKey === 'string' && src.sttApiKey.trim()) g.sttApiKey = src.sttApiKey.trim();
+        if (g.sttBaseUrl) validateBaseUrl(g.sttBaseUrl);
+        teamState = { ...teamState, global: g };
+    }
+    syncSharedBotUsernames();
+    saveAiConfig();
+}
+
+function upsertSlot(incoming) {
+    const id = String((incoming && incoming.id) || '').slice(0, 30) || ('slot' + (teamState.slots.length + 1));
+    const base = slotById(id) || defaultAiConfig();
+    const merged = mergeAiConfig(incoming || {}, base);
+    merged.id = id;
+    if (incoming && typeof incoming.label === 'string' && incoming.label.trim()) merged.label = incoming.label.trim().slice(0, 60);
+    if (incoming && typeof incoming.enabled === 'boolean') merged.enabled = incoming.enabled;
+    const idx = teamState.slots.findIndex((s) => s.id === id);
+    if (idx >= 0) teamState.slots[idx] = merged; else teamState.slots.push(merged);
+    if (merged.id === teamState.slots[0].id) aiConfig = merged;
+    syncSharedBotUsernames();
+    saveAiConfig();
+    return merged;
+}
 
 function aiConfiguredInfo() {
     const preset = PROVIDER_PRESETS[aiConfig.provider] || PROVIDER_PRESETS.openai;
@@ -509,6 +722,8 @@ async function handleAiConfigPost(req, res) {
     const body = await readAiBody(req, res); if (!body) return;
     try {
         aiConfig = mergeAiConfig(body.config || body);
+        syncMainSlot();
+        syncSharedBotUsernames();
         saveAiConfig();
         aiLog('info', `Настройки ИИ сохранены (провайдер ${aiConfig.provider}, модель ${aiConfig.model})`);
         return sendJson(res, 200, { ok: true, config: publicAiConfig(), configured: aiConfiguredInfo() });
@@ -535,7 +750,7 @@ async function handleAiPreview(req, res) {
     const body = (await readBody(req).catch(() => ({}))) || {};
     try {
         const cfg = mergeAiConfig(body.config || {});
-        const text = await aiBot.preview(cfg, {
+        const text = await mainBot().preview(cfg, {
             type: ['answer', 'summary', 'welcome'].includes(body.type) ? body.type : 'comment',
             user: String(body.user || 'зритель').slice(0, 40),
             question: String(body.question || 'Когда следующий стрим?').slice(0, 500),
@@ -549,25 +764,26 @@ async function handleAiStart(req, res) {
     const body = (await readBody(req).catch(() => ({}))) || {};
     try {
         if (body.config) { aiConfig = mergeAiConfig(body.config); saveAiConfig(); }
-        if (!aiConfig.channel && aiBot.channelLogin) aiConfig.channel = aiBot.channelLogin;
-        await aiBot.start();
-        return sendJson(res, 200, { ok: true, bot: aiBot.status, configured: aiConfiguredInfo() });
+        if (!aiConfig.channel && mainBot().channelLogin) aiConfig.channel = mainBot().channelLogin;
+        await mainBot().start();
+        return sendJson(res, 200, { ok: true, bot: mainBot().status, configured: aiConfiguredInfo() });
     } catch (e) { return sendJson(res, 400, { error: e.message }); }
 }
 
 function handleAiStop(req, res) {
-    aiBot.stop();
-    return sendJson(res, 200, { ok: true, bot: aiBot.status });
+    mainBot().stop();
+    return sendJson(res, 200, { ok: true, bot: mainBot().status });
 }
 
 async function handleAiSummarize(req, res) {
     const body = (await readBody(req).catch(() => ({}))) || {};
     try {
         const cfg = mergeAiConfig(body.config || {});
-        const send = body.send === true && aiBot.status.state === 'running';
+        const picked = pickRunningBot();
+        const send = body.send === true && Boolean(picked);
         let text;
-        if (send) text = await aiBot.aiSay(cfg, { type: 'summary' }, 'сводка чата по кнопке');
-        else text = await aiBot.preview(cfg, { type: 'summary' });
+        if (send) text = await picked.bot.aiSay(picked.slot, { type: 'summary', force: true }, 'сводка чата по кнопке');
+        else text = await mainBot().preview(cfg, { type: 'summary' });
         return sendJson(res, 200, { ok: true, text, sent: send });
     } catch (e) { return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` }); }
 }
@@ -588,6 +804,205 @@ async function handleAiValidateTwitch(req, res) {
         if (!r.ok) return sendJson(res, 400, { error: `Токен недействителен (${r.status}): ${data.message || 'проверьте токен и scope chat:read/chat:edit'}` });
         return sendJson(res, 200, { ok: true, login: data.login, scopes: data.scopes || [], expiresInSec: data.expires_in ?? null });
     } catch (e) { return sendJson(res, 502, { error: `Не удалось проверить токен: ${e.message}` }); }
+}
+
+// ---------- Команда / зрение / слух: маршруты ----------
+const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function teamPayload() {
+    return {
+        slots: teamState.slots.map((s) => publicAiConfig(s)),
+        global: publicTeamGlobal(),
+        maxSlots: MAX_AI_SLOTS,
+        statuses: teamState.slots.map((s) => ({ id: s.id, ...ensureBot(s).status })),
+        frame: frameInfo(),
+        transcript: teamShared.transcript.slice(-10),
+    };
+}
+
+function handleTeamGet(req, res) { return sendJson(res, 200, teamPayload()); }
+
+function handleTeamStatus(req, res) {
+    return sendJson(res, 200, {
+        statuses: teamState.slots.map((s) => ({ id: s.id, label: s.label, ...ensureBot(s).status })),
+        frame: frameInfo(),
+        transcript: teamShared.transcript.slice(-10),
+        global: publicTeamGlobal(),
+        runningCount: runningBots().length,
+    });
+}
+
+async function handleTeamConfigPost(req, res) {
+    const body = await readAiBody(req, res); if (!body) return;
+    try {
+        saveTeamFromBody(body);
+        aiLog('info', `Команда ИИ сохранена: ${teamState.slots.length} слот(ов), глобальный интервал ${teamState.global.intervalSec} сек`);
+        return sendJson(res, 200, { ok: true, ...teamPayload() });
+    } catch (e) { return sendJson(res, 400, { error: e.message }); }
+}
+
+function assertTransparentBotName(slot) {
+    const u = slot.botUsername || '';
+    if (u && !/bot|ai|helper|ассист/i.test(u)) {
+        throw new Error(`Ник бота «${u}» не содержит bot/ai: зрители должны понимать, что это ИИ. Назовите аккаунт, например, ${slot.channel || 'канал'}_ai`);
+    }
+}
+
+async function handleTeamStart(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        let slot;
+        if (body.slot) slot = upsertSlot(body.slot);
+        else {
+            slot = slotById(String(body.id || '')) || teamState.slots[0];
+            if (!slot) throw new Error('Слот не найден');
+        }
+        if (teamState.slots.length > 1) assertTransparentBotName(slot);
+        await ensureBot(slot).start();
+        return sendJson(res, 200, { ok: true, id: slot.id, bot: ensureBot(slot).status });
+    } catch (e) { return sendJson(res, 400, { error: e.message }); }
+}
+
+async function handleTeamStartAll(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try { if (body.slots || body.global) saveTeamFromBody(body); }
+    catch (e) { return sendJson(res, 400, { error: e.message }); }
+    const results = [];
+    const enabled = teamState.slots.filter((s) => s.enabled !== false);
+    for (const slot of enabled) {
+        try {
+            if (teamState.slots.length > 1) assertTransparentBotName(slot);
+            await ensureBot(slot).start();
+            results.push({ id: slot.id, label: slot.label, ok: true });
+            aiLog('ok', `Запущен слот «${slot.label}» (${results.length} из ${enabled.length})`);
+        } catch (e) {
+            results.push({ id: slot.id, label: slot.label, ok: false, error: e.message });
+            aiLog('error', `Слот «${slot.label}» не запущен: ${e.message}`);
+        }
+        await waitMs(1500); // не подключаем все WebSocket-сокеты в одну миллисекунду
+    }
+    return sendJson(res, 200, { ok: results.some((r) => r.ok), results, statuses: teamPayload().statuses });
+}
+
+function handleTeamStop(req, res, id) {
+    const slot = slotById(String(id || '')) || teamState.slots[0];
+    if (slot) ensureBot(slot).stop();
+    return sendJson(res, 200, { ok: true, id: slot && slot.id, bot: slot ? ensureBot(slot).status : null });
+}
+
+function handleTeamStopAll(req, res) {
+    for (const bot of botInstances.values()) { try { bot.stop(); } catch {} }
+    teamShared.introClaimed = null;
+    return sendJson(res, 200, { ok: true, statuses: teamPayload().statuses });
+}
+
+function frameDataUrl(frame) {
+    return frame ? `data:${frame.mimeType || 'image/jpeg'};base64,${frame.dataBase64}` : null;
+}
+
+async function handleAiFramePost(req, res) {
+    let body;
+    try { body = await readBody(req, 6_000_000); }
+    catch (e) { return sendJson(res, 400, { error: e.message }); }
+    try {
+        const raw = String(body.imageBase64 || body.dataUrl || '');
+        const mimeType = String(body.mimeType || (raw.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg');
+        if (!/^image\/(jpeg|png|webp|gif)$/.test(mimeType)) throw new Error('Нужна картинка JPEG/PNG/WebP/GIF');
+        const frame = mainBot().setFrame({ dataBase64: raw, mimeType, source: String(body.source || 'upload').slice(0, 30) });
+        teamShared.lastVisionHash = '';
+        aiLog('info', `Кадр стрима получен (${frame.source}, ${Math.round(frame.dataBase64.length * 0.75 / 1024)} КБ) — ИИ может его «видеть»`);
+        return sendJson(res, 200, { ok: true, frame: frameInfo(), dataUrl: frameDataUrl(frame) });
+    } catch (e) { return sendJson(res, 400, { error: e.message }); }
+}
+
+function handleAiFrameGet(req, res) {
+    if (!teamShared.frame) return sendJson(res, 404, { error: 'Кадра пока нет: загрузите скриншот или нажмите «Взять кадр с Twitch»' });
+    return sendJson(res, 200, { frame: frameInfo(), dataUrl: frameDataUrl(teamShared.frame) });
+}
+
+async function handleCaptureFrame(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        const login = String(body.login || teamState.slots[0].channel || mainBot().channelLogin || '').toLowerCase();
+        if (!login) throw new Error('Укажите ник канала');
+        const frame = await fetchStreamFrame(login);
+        mainBot().setFrame(frame);
+        teamShared.lastVisionHash = '';
+        aiLog('ok', `Кадр с Twitch получен (${login}, в эфире)`);
+        return sendJson(res, 200, { ok: true, frame: frameInfo(), dataUrl: frameDataUrl(frame) });
+    } catch (e) { return sendJson(res, 502, { error: e.message }); }
+}
+
+async function handleVisionPreview(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        const slot = (body.slotId && slotById(String(body.slotId))) || teamState.slots[0];
+        const bot = ensureBot(slot);
+        if (!teamShared.frame && !bot.frame) {
+            // Пробуем сами взять живой кадр с Twitch
+            const login = slot.channel || bot.channelLogin;
+            if (login) { try { bot.setFrame(await fetchStreamFrame(login)); } catch {} }
+        }
+        if (!teamShared.frame && !bot.frame) throw new Error('Нет кадра: нажмите «Взять кадр с Twitch» (канал должен быть в эфире) или загрузите скриншот');
+        const type = body.type === 'vision' ? 'vision' : 'vision-describe';
+        const text = await bot.preview(slot, { type });
+        return sendJson(res, 200, { ok: true, text, sent: false, frame: frameInfo(), slotId: slot.id });
+    } catch (e) { return sendJson(res, 502, { error: `ИИ не увидел кадр: ${e.message}` }); }
+}
+
+async function handleVisionComment(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        const picked = pickRunningBot(body.slotId ? String(body.slotId) : undefined);
+        if (body.send === true && !picked) {
+            return sendJson(res, 400, { error: 'Ни один бот не запущен в чате — сначала запустите бота или снимите отправку (превью)' });
+        }
+        const slot = picked ? picked.slot : (teamState.slots[0]);
+        const bot = picked ? picked.bot : ensureBot(slot);
+        if (!teamShared.frame && !bot.frame) {
+            const login = slot.channel || bot.channelLogin;
+            if (login) { try { bot.setFrame(await fetchStreamFrame(login)); } catch {} }
+        }
+        if (!teamShared.frame && !bot.frame) throw new Error('Нет кадра стрима для комментария');
+        let text;
+        if (picked) text = await bot.aiSay(slot, { type: 'vision', force: true }, 'комментарий по кадру по кнопке');
+        else text = await bot.preview(slot, { type: 'vision' });
+        return sendJson(res, 200, { ok: true, text, sent: Boolean(picked), frame: frameInfo(), slotId: slot.id });
+    } catch (e) { return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` }); }
+}
+
+async function handleAudioChunk(req, res) {
+    let body;
+    try { body = await readBody(req, 24_000_000); }
+    catch (e) { return sendJson(res, 400, { error: e.message }); }
+    try {
+        const raw = String(body.audioBase64 || body.dataUrl || '').replace(/^data:[^;]+;base64,/, '');
+        if (!raw) throw new Error('Пустое аудио');
+        const mimeType = String(body.mimeType || 'audio/webm').split(';')[0].trim();
+        const buffer = Buffer.from(raw, 'base64');
+        if (buffer.length > 25 * 1024 * 1024) throw new Error('Аудио больше 25 МБ — разбейте на куски поменьше');
+        const main = teamState.slots[0];
+        const effectiveCfg = {
+            ...main,
+            sttBaseUrl: teamState.global.sttBaseUrl || main.sttBaseUrl || '',
+            sttModel: teamState.global.sttModel || main.sttModel || 'whisper-1',
+            sttApiKey: teamState.global.sttApiKey || main.sttApiKey || '',
+        };
+        const text = await transcribeAudio(effectiveCfg, buffer, mimeType);
+        addTranscriptGlobal(text);
+        aiLog('ok', `🎧 Услышал стримера: ${text.slice(0, 200)}`);
+        if (teamState.global.hearAutoReact) {
+            const picked = pickRunningBot();
+            if (picked) {
+                picked.bot.aiSay(picked.slot, { type: 'hearing' }, 'услышал стримера 🎧').catch(() => {});
+            }
+        }
+        return sendJson(res, 200, { ok: true, text, transcriptLines: teamShared.transcript.length });
+    } catch (e) { return sendJson(res, 502, { error: `Слух не сработал: ${e.message}` }); }
+}
+
+function handleTranscriptGet(req, res) {
+    return sendJson(res, 200, { transcript: teamShared.transcript.slice(-20), frame: frameInfo() });
 }
 
 // --- OAuth-подключение Twitch-бота (нужен TWITCH_CLIENT_ID/SECRET в .env) ---
@@ -682,14 +1097,14 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     try {
         if (req.method === 'GET' && url.pathname === '/api/health') {
-            return sendJson(res, 200, { ok: true, helixConfigured: Boolean(CLIENT_ID), ai: aiConfiguredInfo(), bot: aiBot.status.state, time: new Date().toISOString() });
+            return sendJson(res, 200, { ok: true, helixConfigured: Boolean(CLIENT_ID), ai: aiConfiguredInfo(), bot: mainBot().status.state, time: new Date().toISOString() });
         }
         if (req.method === 'GET' && url.pathname === '/api/channel') return handleChannel(req, res, url);
         if (req.method === 'GET' && url.pathname === '/api/category') return handleCategory(req, res, url);
         if (req.method === 'POST' && url.pathname === '/api/announce') return handleAnnounce(req, res);
         // ИИ-ассистент
         if (req.method === 'GET' && url.pathname === '/api/ai/status') {
-            return sendJson(res, 200, { bot: aiBot.status, config: publicAiConfig(), configured: aiConfiguredInfo(), providers: Object.fromEntries(Object.entries(PROVIDER_PRESETS).map(([k, v]) => [k, { label: v.label, baseUrl: v.baseUrl, model: v.model, keyRequired: v.keyRequired, keyHint: v.keyHint }])) });
+            return sendJson(res, 200, { bot: mainBot().status, config: publicAiConfig(), configured: aiConfiguredInfo(), providers: Object.fromEntries(Object.entries(PROVIDER_PRESETS).map(([k, v]) => [k, { label: v.label, baseUrl: v.baseUrl, model: v.model, keyRequired: v.keyRequired, keyHint: v.keyHint }])) });
         }
         if (req.method === 'GET' && url.pathname === '/api/ai/config') return sendJson(res, 200, { config: publicAiConfig(), configured: aiConfiguredInfo() });
         if (req.method === 'POST' && url.pathname === '/api/ai/config') return handleAiConfigPost(req, res);
@@ -697,13 +1112,32 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && url.pathname === '/api/ai/preview') return handleAiPreview(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/start') return handleAiStart(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/stop') return handleAiStop(req, res);
-        if (req.method === 'GET' && url.pathname === '/api/ai/logs') return sendJson(res, 200, { logs: aiLogs.slice(-100), bot: aiBot.status });
+        if (req.method === 'GET' && url.pathname === '/api/ai/logs') return sendJson(res, 200, { logs: aiLogs.slice(-100), bot: mainBot().status });
         if (req.method === 'POST' && url.pathname === '/api/ai/transcript') {
             const body = (await readBody(req).catch(() => ({}))) || {};
-            aiBot.addTranscript(String(body.text || ''));
-            return sendJson(res, 200, { ok: true, transcriptLines: aiBot.transcript.length });
+            addTranscriptGlobal(String(body.text || ''));
+            return sendJson(res, 200, { ok: true, transcriptLines: teamShared.transcript.length });
         }
         if (req.method === 'POST' && url.pathname === '/api/ai/summarize') return handleAiSummarize(req, res);
+        // Команда до 10 ИИ + зрение + слух
+        if (req.method === 'GET' && url.pathname === '/api/ai/team') return handleTeamGet(req, res);
+        if (req.method === 'GET' && url.pathname === '/api/ai/team/status') return handleTeamStatus(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/config') return handleTeamConfigPost(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/start') return handleTeamStart(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/stop') {
+            const b = (await readBody(req).catch(() => ({}))) || {};
+            return handleTeamStop(req, res, b.id);
+        }
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/start-all') return handleTeamStartAll(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/stop-all') return handleTeamStopAll(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/frame') return handleAiFramePost(req, res);
+        if (req.method === 'GET' && url.pathname === '/api/ai/frame') return handleAiFrameGet(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/capture-frame') return handleCaptureFrame(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/vision-preview') return handleVisionPreview(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/vision-comment') return handleVisionComment(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/audio-chunk') return handleAudioChunk(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/transcribe') return handleAudioChunk(req, res);
+        if (req.method === 'GET' && url.pathname === '/api/ai/transcript') return handleTranscriptGet(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/validate-twitch') return handleAiValidateTwitch(req, res);
         if (req.method === 'GET' && url.pathname === '/api/ai/oauth/start') return handleAiOAuthStart(req, res, url);
         if (req.method === 'GET' && url.pathname === '/api/ai/oauth/callback') return handleAiOAuthCallback(req, res, url);

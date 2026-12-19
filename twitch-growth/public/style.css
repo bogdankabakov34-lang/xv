@@ -89,3 +89,16 @@ select:focus { outline: 2px solid var(--purple); }
 .st-error { background: var(--red) !important; }
 .st-stopped { background: #3a3a42 !important; }
 input[type="range"] { padding: 0; accent-color: var(--purple); }
+
+/* Зрение / слух / команда */
+.framePreview { width: 100%; border-radius: 12px; border: 1px solid var(--border); background: #000; }
+.dropZone { border: 2px dashed var(--border); border-radius: 12px; padding: 14px; text-align: center; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.dropZone.drag { border-color: var(--purple); color: var(--text); background: var(--card2); }
+.slotCard { background: var(--card2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin: 10px 0; }
+.slotHead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.slotHead input[type="text"].slotLabel { width: 150px; flex: none; }
+.slotHead select { width: 170px; flex: none; }
+.slotCard .toggles { margin: 4px 0 8px; }
+@keyframes recBlink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.recording { color: #f87171 !important; font-weight: 700; animation: recBlink 1.2s infinite; }
+.transcriptLine { padding: 3px 0; border-bottom: 1px solid var(--border); }

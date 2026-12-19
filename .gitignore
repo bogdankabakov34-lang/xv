@@ -3,3 +3,4 @@ database.sqlite
 .env
 twitch-growth/.env
 twitch-growth/ai-config.json
+twitch-growth/ai-bots.json

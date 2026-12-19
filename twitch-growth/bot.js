@@ -10,9 +10,45 @@
  * от своего открытого ИИ-имени в чат, куда его подключил владелец канала.
  */
 
+const crypto = require('crypto');
 const { generateComment } = require('./ai');
 
 const IRC_URL = 'wss://irc-ws.chat.twitch.tv:443';
+
+/** Хэш кадра по выборке байтов — чтобы не гонять в ИИ одинаковые картинки. */
+function frameHash(buffer) {
+    const h = crypto.createHash('sha1');
+    h.update(String(buffer.length));
+    for (let i = 0; i < buffer.length; i += 997) h.update(buffer.subarray(i, i + 1));
+    h.update(buffer.subarray(buffer.length - 64));
+    return h.digest('hex').slice(0, 16);
+}
+
+/**
+ * Взять превью живого стрима с CDN Twitch — это «глаза» бота без браузера:
+ * https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-<w>x<h>.jpg
+ * Работает, пока канал в эфире; превью обновляется Twitch раз в несколько минут.
+ */
+async function fetchStreamFrame(login, width = 640, height = 360) {
+    const clean = String(login || '').toLowerCase().replace(/^@/, '');
+    if (!/^[a-z0-9_]{3,25}$/.test(clean)) throw new Error('Некорректный ник канала для захвата кадра');
+    const url = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${clean}-${width}x${height}.jpg`;
+    const res = await fetch(url, {
+        headers: { 'User-Agent': 'twitch-growth/1.0' },
+        signal: AbortSignal.timeout(10000),
+    });
+    if (res.status === 404) throw new Error(`Превью канала ${clean} недоступно — вероятно, канал офлайн`);
+    if (!res.ok) throw new Error(`Twitch CDN вернул ${res.status} при захвате кадра`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length) throw new Error('Twitch вернул пустой кадр');
+    return {
+        dataBase64: buf.toString('base64'),
+        mimeType: 'image/jpeg',
+        source: 'twitch',
+        ts: Date.now(),
+        hash: frameHash(buf),
+    };
+}
 
 /** Парсинг одной IRC-строки (поддерживает теги twitch.tv/tags). */
 function parseIrcLine(line) {
@@ -49,10 +85,12 @@ class AiChatBot {
      * @param opts.getChannel (login) => Promise<channelData|null> (контекст стрима)
      * @param opts.log        (level, message) => void
      */
-    constructor({ getConfig, getChannel, log }) {
+    constructor({ getConfig, getChannel, log, shared = null, label = '' }) {
         this.getConfig = getConfig;
         this.getChannel = getChannel;
         this.log = log || (() => {});
+        this.shared = shared;      // общее состояние команды до 10 ботов (очередь, интервал, кадр, транскрипт)
+        this.label = label;
         this.resetState();
     }
 
@@ -68,6 +106,9 @@ class AiChatBot {
         this.lastChatAt = 0;
         this.chat = [];           // [{user, text, ts}]
         this.transcript = [];     // [{text, ts}]
+        this.frame = null;        // последний кадр стрима {dataBase64, mimeType, source, ts, hash}
+        this.lastVisionAt = 0;
+        this.lastVisionHash = '';
         this.seenUsers = new Set();
         this.userCooldowns = new Map();
         this.channelInfo = null;
@@ -90,6 +131,11 @@ class AiChatBot {
             game: this.channelInfo?.game || '',
             chatMessagesSeen: this.chat.length,
             lastError: this.lastError || '',
+            label: this.label || undefined,
+            frame: this.shared?.frame
+                ? { source: this.shared.frame.source || 'кадр', ts: this.shared.frame.ts || null }
+                : this.frame ? { source: this.frame.source || 'кадр', ts: this.frame.ts || null } : null,
+            transcriptLines: (this.shared?.transcript?.length || 0) || this.transcript.length,
         };
     }
 
@@ -98,6 +144,27 @@ class AiChatBot {
         if (!t) return;
         this.transcript.push({ text: t, ts: Date.now() });
         if (this.transcript.length > 40) this.transcript.shift();
+    }
+
+    /** Сохранить кадр стрима (загруженный скриншот или с Twitch) — общий для команды, если есть shared. */
+    setFrame(frame) {
+        if (!frame || !frame.dataBase64) throw new Error('Пустой кадр');
+        if (frame.dataBase64.length > 4_000_000) throw new Error('Кадр слишком большой (уменьшите разрешение скриншота)');
+        const normalized = {
+            dataBase64: String(frame.dataBase64).replace(/^data:[^;]+;base64,/, ''),
+            mimeType: frame.mimeType || 'image/jpeg',
+            source: frame.source || 'upload',
+            ts: frame.ts || Date.now(),
+            hash: frame.hash || frameHash(Buffer.from(String(frame.dataBase64).replace(/^data:[^;]+;base64,/, ''), 'base64')),
+        };
+        this.frame = normalized;
+        if (this.shared) this.shared.frame = normalized;
+        return normalized;
+    }
+
+    async captureTwitchFrame() {
+        const frame = await fetchStreamFrame(this.channelLogin);
+        return this.setFrame(frame);
     }
 
     async refreshChannelInfo(force = false) {
@@ -111,11 +178,13 @@ class AiChatBot {
     }
 
     buildContext(cfg) {
+        const sharedTranscript = this.shared?.transcript?.length ? this.shared.transcript : null;
         return {
             channel: this.channelInfo,
             contextText: cfg.contextText,
             chat: this.chat.slice(-25),
-            transcript: this.transcript.slice(-12),
+            transcript: (sharedTranscript || this.transcript).slice(-12),
+            frame: this.shared?.frame || this.frame || null,
         };
     }
 
@@ -208,6 +277,35 @@ class AiChatBot {
             try {
                 const freshCfg = this.getConfig();
                 await this.refreshChannelInfo();
+                // 👁 Зрение: раз в visionIntervalSec берём кадр (свежий загруженный
+                // или с Twitch) и комментируем, только если картинка изменилась.
+                const globalCfg = this.shared?.getGlobal ? this.shared.getGlobal() : {};
+                const visionAllowed = Boolean(freshCfg.visionEnabled) && (!this.shared || globalCfg.visionEnabled);
+                if (visionAllowed && !(freshCfg.onlyWhenLive && this.channelInfo && !this.channelInfo.isLive)) {
+                    const vIntervalMs = Math.max(30, +freshCfg.visionIntervalSec || 120) * 1000;
+                    const nowV = Date.now();
+                    if (nowV - this.lastVisionAt >= vIntervalMs) {
+                        try {
+                            let frame = this.shared?.frame || this.frame;
+                            if (!frame || nowV - (frame.ts || 0) > vIntervalMs * 2) {
+                                frame = await this.captureTwitchFrame();
+                            }
+                            const hash = frame.hash || '';
+                            if (hash && hash === this.lastVisionHash) {
+                                this.lastVisionAt = nowV; // та же картинка — API не тратим
+                            } else if (hash && this.shared?.lastVisionHash === hash) {
+                                this.lastVisionAt = nowV;
+                                this.lastVisionHash = hash;
+                                this.log('info', 'Кадр уже прокомментировал другой бот команды — пропускаю');
+                            } else {
+                                this.lastVisionAt = nowV;
+                                this.lastVisionHash = hash;
+                                if (this.shared) this.shared.lastVisionHash = hash;
+                                await this.aiSay(freshCfg, { type: 'vision' }, 'кадр стрима 👁');
+                            }
+                        } catch (e) { this.log('warn', `Зрение: ${e.message}`); this.lastVisionAt = Date.now(); }
+                    }
+                }
                 if (!freshCfg.autoComment) return;
                 if (freshCfg.onlyWhenLive && this.channelInfo && !this.channelInfo.isLive) return;
                 const intervalMs = Math.max(60, +freshCfg.autoIntervalSec || 300) * 1000;
@@ -236,8 +334,14 @@ class AiChatBot {
                 this.startedAt = new Date().toISOString();
                 this.reconnectAttempts = 0;
                 this.log('ok', `Бот ${this.botUsername} в чате #${this.channelLogin} ✅`);
-                // Прозрачное представление — обязательный первый шаг
-                this.rawSend(`🤖 Привет! Я ИИ-ассистент канала (меня подключил стример). Слежу за чатом и могу отвечать на вопросы — напишите @${this.botUsername} вопрос или !aiinfo. Отключить мои ответы можно командой !aiinfo (подробности у стримера).`);
+                // Прозрачное представление — обязательный первый шаг.
+                // У команды из нескольких ботов представление показывает только первый (не 10 одинаковых в чат).
+                if (this.shared && this.shared.introClaimed && this.shared.introClaimed !== this.botUsername) {
+                    this.log('info', 'Без отдельного сообщения-представления: в чате уже представлялся другой бот команды');
+                } else {
+                    if (this.shared) this.shared.introClaimed = this.botUsername;
+                    this.rawSend(`🤖 Привет! Я ИИ-ассистент канала (меня подключил стример). Слежу за чатом и могу отвечать на вопросы — напишите @${this.botUsername} вопрос или !aiinfo.`);
+                }
                 this.lastAiSentAt = Date.now(); // не спамим сразу следом авто-комментариями
                 this.refreshChannelInfo(true).catch(() => {});
             }
@@ -262,13 +366,22 @@ class AiChatBot {
         if (this.chat.length > 120) this.chat.shift();
         this.lastChatAt = Date.now();
 
+        // Сообщения других ботов команды не триггерят приветствия/ответы (защита от bot-to-bot петель)
+        if (this.shared?.botUsernames?.has(user)) return;
+
         const isNew = !this.seenUsers.has(user);
         if (isNew) {
             this.seenUsers.add(user);
             const fromBotOrOwner = user === this.channelLogin;
             if (cfg.welcome && !fromBotOrOwner && !(cfg.onlyWhenLive && this.channelInfo && !this.channelInfo.isLive)) {
                 const now = Date.now();
-                if (now - (this.lastAiSentAt || 0) >= 60_000) {
+                // Команду приветствует только один бот — общий реестр, чтобы 10 ботов не поздоровались хором
+                let claimed = true;
+                if (this.shared?.welcomed) {
+                    if (this.shared.welcomed.has(user)) claimed = false;
+                    else this.shared.welcomed.add(user);
+                }
+                if (claimed && now - (this.lastAiSentAt || 0) >= 60_000) {
                     this.aiSay(cfg, { type: 'welcome', user }, `приветствие ${user}`).catch(() => {});
                 }
             }
@@ -300,10 +413,35 @@ class AiChatBot {
         this.ws.send(`PRIVMSG #${this.channelLogin} :${clean}`);
         this.messagesSent += 1;
         this.lastAiSentAt = Date.now();
+        if (this.shared) this.shared.lastGlobalSentAt = Date.now();
     }
 
-    /** Сгенерировать и (если бот в чате) отправить сообщение. Возвращает текст или null. */
+    /**
+     * Сгенерировать и (если бот в чате) отправить сообщение. Возвращает текст или null.
+     * У команды (shared) все генерации идут через общую очередь, а отправки —
+     * не чаще глобального интервала: в чат всегда говорит только один бот.
+     * task.force=true — ручная кнопка стримера, обходит ожидание глобального интервала.
+     */
     async aiSay(cfg, task, reason = '') {
+        if (this.shared && task.type !== 'vision-describe') {
+            const run = () => this._aiSayNow(cfg, task, reason);
+            const result = this.shared.queue.then(run, run);
+            this.shared.queue = result.catch(() => {});
+            return result;
+        }
+        return this._aiSayNow(cfg, task, reason);
+    }
+
+    async _aiSayNow(cfg, task, reason = '') {
+        if (this.shared && !task.force) {
+            const globalCfg = this.shared.getGlobal ? this.shared.getGlobal() : {};
+            const globalIntervalMs = Math.max(15, +globalCfg.intervalSec || 45) * 1000;
+            const sinceGlobal = Date.now() - (this.shared.lastGlobalSentAt || 0);
+            if (this.shared.lastGlobalSentAt && sinceGlobal < globalIntervalMs) {
+                this.log('info', `Пропуск (${reason}): команда молчит ещё ${Math.ceil((globalIntervalMs - sinceGlobal) / 1000)} сек по глобальному интервалу`);
+                return null;
+            }
+        }
         await this.refreshChannelInfo();
         const ctx = this.buildContext(cfg);
         const text = await generateComment(cfg, ctx, task);
@@ -327,6 +465,7 @@ class AiChatBot {
 
     stop() {
         this.shouldRun = false;
+        if (this.shared && this.shared.introClaimed === this.botUsername) this.shared.introClaimed = null;
         for (const t of this.timers) clearTimeout(t);
         this.timers = [];
         try { this.ws?.send(`PART #${this.channelLogin}`); } catch {}
@@ -337,4 +476,4 @@ class AiChatBot {
     }
 }
 
-module.exports = { AiChatBot, parseIrcLine };
+module.exports = { AiChatBot, parseIrcLine, fetchStreamFrame, frameHash };

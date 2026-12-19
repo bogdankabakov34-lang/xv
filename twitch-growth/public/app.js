@@ -466,6 +466,7 @@ $('saveAiBtn').addEventListener('click', async () => {
         aiClearApiKey = false; aiClearBotToken = false;
         applyAiConfig(data.config);
         renderAiStatus({ bot: (await (await fetch('/api/ai/status')).json()).bot, configured: data.configured });
+        loadTeam(); // слот №1 в команде — тот же главный конфиг
         aiMsg('Настройки ИИ сохранены ✅ (ключи не показываются обратно)');
     } catch (e) { aiMsg(escapeHtml(e.message), true); }
 });
@@ -544,6 +545,436 @@ renderChannel = function (ch) {
     if (ch?.login && !$('aiChannel').value.trim()) $('aiChannel').value = ch.login;
 };
 
+// ---------------- Зрение, слух и команда до 10 ИИ ----------------
+const ROLE_PRESETS = {
+    commentator: { label: '🎙 Комментатор', persona: 'Ты — комментатор по ходу стрима: коротко реагируешь на происходящее в игре и в чате, поддерживаешь разговор.', autoComment: true, answerMentions: true, welcome: false, visionEnabled: false },
+    moderator: { label: '🛡 Модератор-помощник', persona: 'Ты — помощник модератора: вежливо объясняешь правила канала из контекста и отвечаешь на организационные вопросы. Сам никого не наказываешь.', autoComment: false, answerMentions: true, welcome: false, visionEnabled: false },
+    faq: { label: '❓ FAQ', persona: 'Ты — справочный ассистент: коротко отвечаешь на частые вопросы строго по контексту канала.', autoComment: false, answerMentions: true, welcome: false, visionEnabled: false },
+    analyst: { label: '👁 Аналитик (зрение)', persona: 'Ты — аналитик с глазами: следишь за кадром стрима и коротко комментируешь видимые события, счёт и повороты игры.', autoComment: false, answerMentions: true, welcome: false, visionEnabled: true },
+    listener: { label: '🎧 Слушатель', persona: 'Ты — внимательный слушатель: живо реагируешь на реплики стримера и поддерживаешь беседу с чатом.', autoComment: true, answerMentions: true, welcome: false, visionEnabled: false },
+    hype: { label: '📣 Хайп и приветствия', persona: 'Ты — дружелюбный хайп-ассистент: тепло приветствуешь новых зрителей и подбадриваешь чат.', autoComment: true, answerMentions: true, welcome: true, visionEnabled: false },
+    custom: { label: '⚙ Своя роль', persona: '', autoComment: true, answerMentions: true, welcome: false, visionEnabled: false },
+};
+
+let teamData = { slots: [], global: {} };
+let frameTsShown = 0;
+let transcriptSignature = '';
+let clearSttApiKey = false;
+
+function teamMsg(html, isError = false) {
+    $('teamMsg').innerHTML = html ? `<span class="${isError ? 'err' : 'ok'}">${html}</span>` : '';
+}
+function slotStateBadge(state) {
+    const ru = { running: '● в чате', starting: '● запуск…', error: '● ошибка', stopped: '○ выключен' }[state] || state || '○ выключен';
+    return `<span class="badge st-${state || 'stopped'}" data-status-for="">${ru}</span>`;
+}
+function slotCardHtml(s) {
+    const roleOpts = Object.entries(ROLE_PRESETS).map(([key, r]) =>
+        `<option value="${key}" ${s.role === key ? 'selected' : ''}>${r.label}</option>`).join('');
+    const provOpts = Object.entries(aiPresets).map(([key, p]) =>
+        `<option value="${key}" ${s.provider === key ? 'selected' : ''}>${escapeHtml(p.label || key)}</option>`).join('') ||
+        `<option value="openai">OpenAI-совместимый</option>`;
+    const chk = (f, v) => `<label class="check"><input type="checkbox" data-f="${f}" ${v ? 'checked' : ''}>`;
+    return `<div class="slotCard" data-slot-id="${escapeHtml(s.id)}">
+      <div class="slotHead">
+        <label class="check" style="flex:none"><input type="checkbox" data-f="enabled" ${s.enabled !== false ? 'checked' : ''}> в команде</label>
+        <input type="text" class="slotLabel" data-f="label" value="${escapeHtml(s.label || '')}" placeholder="Имя слота">
+        <select data-f="role">${roleOpts}</select>
+        <span data-slot-badge>${slotStateBadge('stopped')}</span>
+        <span style="flex:1"></span>
+        <button type="button" data-action="start">▶️ Этот бот</button>
+        <button type="button" data-action="stop">⏹ Стоп</button>
+        <button type="button" data-action="delete">🗑 Убрать</button>
+      </div>
+      <div class="grid2">
+        <label>Ник Twitch-бота (отдельный аккаунт)
+          <input data-f="botUsername" value="${escapeHtml(s.botUsername || '')}" placeholder="канал_ai2"></label>
+        <label>Канал
+          <input data-f="channel" value="${escapeHtml(s.channel || '')}" placeholder="ваш_ник"></label>
+        <label>OAuth-токен бота
+          <input data-f="botToken" type="password" autocomplete="off" placeholder="${s.botTokenSet ? 'Сохранён: ' + escapeHtml(s.botTokenMasked || '') : 'oauth:…'}"></label>
+        <label>Провайдер ИИ
+          <select data-f="provider">${provOpts}</select></label>
+        <label>Модель
+          <input data-f="model" value="${escapeHtml(s.model || '')}"></label>
+        <label>API-ключ ИИ
+          <input data-f="apiKey" type="password" autocomplete="off" placeholder="${s.apiKeySet ? 'Сохранён: ' + escapeHtml(s.apiKeyMasked || '') : ''}"></label>
+        <label>Base URL
+          <input data-f="baseUrl" value="${escapeHtml(s.baseUrl || '')}"></label>
+        <label>Интервал автокомментариев, сек
+          <input data-f="autoIntervalSec" type="number" min="60" max="1800" step="30" value="${s.autoIntervalSec || 300}"></label>
+        <label>Интервал зрения, сек
+          <input data-f="visionIntervalSec" type="number" min="30" max="900" step="30" value="${s.visionIntervalSec || 120}"></label>
+      </div>
+      <label>Личность слота
+        <input data-f="persona" value="${escapeHtml(s.persona || '')}" placeholder="Характер именно этого ассистента"></label>
+      <div class="toggles" style="margin-top:8px">
+        ${chk('autoComment', s.autoComment !== false)} Автокомментарии</label>
+        ${chk('answerMentions', s.answerMentions !== false)} Отвечать на обращения к нему</label>
+        ${chk('welcome', s.welcome)} Приветствовать новых (от команды — только один раз)</label>
+        ${chk('visionEnabled', s.visionEnabled)} 👁 Зрение: комментировать кадры</label>
+        ${chk('onlyWhenLive', s.onlyWhenLive !== false)} Только когда канал в эфире</label>
+      </div>
+    </div>`;
+}
+
+function collectSlot(card) {
+    const f = (name) => card.querySelector(`[data-f="${name}"]`);
+    const num = (name, dflt) => { const v = parseInt(f(name)?.value, 10); return Number.isFinite(v) ? v : dflt; };
+    return {
+        id: card.dataset.slotId,
+        enabled: f('enabled')?.checked !== false,
+        label: f('label')?.value || '',
+        role: f('role')?.value || 'commentator',
+        botUsername: f('botUsername')?.value || '',
+        channel: f('channel')?.value || '',
+        botToken: f('botToken')?.value || '',
+        provider: f('provider')?.value || 'openai',
+        model: f('model')?.value || '',
+        apiKey: f('apiKey')?.value || '',
+        baseUrl: f('baseUrl')?.value || '',
+        persona: f('persona')?.value || '',
+        autoIntervalSec: num('autoIntervalSec', 300),
+        visionIntervalSec: num('visionIntervalSec', 120),
+        autoComment: f('autoComment')?.checked || false,
+        answerMentions: f('answerMentions')?.checked || false,
+        welcome: f('welcome')?.checked || false,
+        visionEnabled: f('visionEnabled')?.checked || false,
+        onlyWhenLive: f('onlyWhenLive')?.checked !== false,
+    };
+}
+
+function collectTeamPayload() {
+    return {
+        slots: [...document.querySelectorAll('.slotCard')].map(collectSlot),
+        global: {
+            intervalSec: parseInt($('gIntervalSec').value, 10) || 45,
+            visionEnabled: $('gVisionEnabled').checked,
+            hearAutoReact: $('gHearReact').checked,
+            sttBaseUrl: $('sttBaseUrl').value.trim(),
+            sttModel: $('sttModel').value.trim(),
+            sttApiKey: $('sttApiKey').value,
+            ...(clearSttApiKey ? { clearSttApiKey: true } : {}),
+        },
+    };
+}
+
+function renderSlots() {
+    $('slotsContainer').innerHTML = teamData.slots.length
+        ? teamData.slots.map(slotCardHtml).join('')
+        : '<div class="empty">Слотов нет — нажмите «Добавить ИИ-аккаунт».</div>';
+}
+function applyTeamGlobal(g) {
+    if (!g) return;
+    $('gVisionEnabled').checked = Boolean(g.visionEnabled);
+    $('gHearReact').checked = Boolean(g.hearAutoReact);
+    $('gIntervalSec').value = g.intervalSec || 45;
+    $('sttBaseUrl').value = g.sttBaseUrl || '';
+    $('sttModel').value = g.sttModel || 'whisper-1';
+    $('sttApiKey').placeholder = g.sttApiKeySet ? `Сохранён: ${g.sttApiKeyMasked} (пусто = не менять)` : 'пусто = ключ главного слота';
+    $('sttApiKey').value = '';
+    clearSttApiKey = false;
+}
+function updateSlotStatuses(statuses) {
+    const byId = Object.fromEntries((statuses || []).map((s) => [s.id, s]));
+    let running = 0;
+    document.querySelectorAll('.slotCard').forEach((card) => {
+        const st = byId[card.dataset.slotId];
+        const badge = card.querySelector('[data-slot-badge]');
+        if (badge && st) {
+            badge.innerHTML = slotStateBadge(st.state);
+            if (st.state === 'running') running++;
+        }
+    });
+    const b = $('teamRunningBadge');
+    b.textContent = `${running} в чате`;
+    b.className = 'badge ' + (running ? 'st-running' : 'st-stopped');
+    return running;
+}
+function renderTranscript(lines) {
+    const sig = JSON.stringify(lines || []);
+    if (sig === transcriptSignature) return;
+    transcriptSignature = sig;
+    $('transcriptList').innerHTML = (!lines || !lines.length)
+        ? 'Реплик стримера пока нет.'
+        : lines.slice(-8).map((l) => `<div class="transcriptLine">🎤 <span class="hint">${new Date(l.ts).toLocaleTimeString('ru-RU')}</span> — ${escapeHtml(l.text)}</div>`).join('');
+}
+function showFrame(dataUrl, info) {
+    if (dataUrl) {
+        $('framePreview').src = dataUrl;
+        $('framePreview').style.display = 'block';
+    }
+    if (info) $('frameInfo').textContent = `Кадр: ${info.source || 'кадр'} · ${info.ts ? new Date(info.ts).toLocaleTimeString('ru-RU') : ''}`;
+    frameTsShown = info?.ts || frameTsShown;
+}
+
+async function loadTeam() {
+    try {
+        const data = await (await fetch('/api/ai/team')).json();
+        teamData = data;
+        applyTeamGlobal(data.global);
+        renderSlots();
+        updateSlotStatuses(data.statuses);
+        renderTranscript(data.transcript);
+        if (data.frame && data.frame.ts !== frameTsShown) {
+            const fr = await (await fetch('/api/ai/frame')).json().catch(() => ({}));
+            if (fr.dataUrl) showFrame(fr.dataUrl, fr.frame);
+        }
+    } catch (e) { teamMsg(escapeHtml(e.message), true); }
+}
+
+async function saveTeam(showOk = true) {
+    const data = await aiPost('/api/ai/team/config', collectTeamPayload());
+    teamData = data;
+    clearSttApiKey = false;
+    renderSlots();
+    updateSlotStatuses(data.statuses);
+    if (showOk) teamMsg(`Команда сохранена: ${data.slots.length} слот(ов) ✅`);
+    return data;
+}
+
+async function pollTeam() {
+    try {
+        const data = await (await fetch('/api/ai/team/status')).json();
+        updateSlotStatuses(data.statuses);
+        renderTranscript(data.transcript);
+        if (data.frame && data.frame.ts !== frameTsShown) {
+            const fr = await (await fetch('/api/ai/frame')).json().catch(() => ({}));
+            if (fr.dataUrl) showFrame(fr.dataUrl, fr.frame);
+        }
+    } catch { /* не критично */ }
+}
+
+$('addSlotBtn').addEventListener('click', () => {
+    const cards = document.querySelectorAll('.slotCard');
+    if (cards.length >= 10) { teamMsg('Максимум 10 ИИ-аккаунтов.', true); return; }
+    const n = cards.length + 1;
+    const channel = ($('aiChannel').value.trim() || $('loginInput').value.trim() || 'mychannel');
+    const preset = ROLE_PRESETS.commentator;
+    teamData.slots.push({
+        id: 'slot' + Date.now().toString(36), label: 'ИИ-' + n, role: 'commentator', enabled: true,
+        provider: 'openai', baseUrl: (aiPresets.openai || {}).baseUrl || 'https://api.openai.com/v1',
+        model: (aiPresets.openai || {}).model || 'gpt-4o-mini', botUsername: `${channel}_ai${n}`.slice(0, 25),
+        channel, temperature: 0.7, persona: preset.persona, autoComment: true, answerMentions: true,
+        welcome: false, visionEnabled: false, onlyWhenLive: true, autoIntervalSec: 300, visionIntervalSec: 120,
+    });
+    renderSlots();
+    teamMsg('Слот добавлен локально — заполните его и нажмите «Сохранить команду».');
+});
+
+$('slotsContainer').addEventListener('change', (e) => {
+    const card = e.target.closest('.slotCard');
+    if (!card) return;
+    if (e.target.dataset.f === 'role') {
+        const preset = ROLE_PRESETS[e.target.value];
+        if (preset) {
+            card.querySelector('[data-f="persona"]').value = preset.persona;
+            card.querySelector('[data-f="autoComment"]').checked = preset.autoComment;
+            card.querySelector('[data-f="answerMentions"]').checked = preset.answerMentions;
+            card.querySelector('[data-f="welcome"]').checked = preset.welcome;
+            card.querySelector('[data-f="visionEnabled"]').checked = preset.visionEnabled;
+        }
+    }
+    if (e.target.dataset.f === 'provider') {
+        const p = aiPresets[e.target.value];
+        if (p) {
+            card.querySelector('[data-f="baseUrl"]').value = p.baseUrl || '';
+            card.querySelector('[data-f="model"]').value = p.model || '';
+        }
+    }
+});
+
+$('slotsContainer').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const card = btn.closest('.slotCard');
+    const id = card.dataset.slotId;
+    try {
+        if (btn.dataset.action === 'start') {
+            teamMsg('Сохраняю команду и запускаю слота…');
+            await saveTeam(false);
+            const freshCard = document.querySelector(`.slotCard[data-slot-id="${id}"]`);
+            const data = await aiPost('/api/ai/team/start', { slot: collectSlot(freshCard) });
+            teamMsg('Слот запускается — смотрите лог блока 8 👀');
+            pollTeam(); pollAiLogs();
+        } else if (btn.dataset.action === 'stop') {
+            await aiPost('/api/ai/team/stop', { id });
+            teamMsg('Слот остановлен.');
+            pollTeam();
+        } else if (btn.dataset.action === 'delete') {
+            if (document.querySelectorAll('.slotCard').length <= 1) { teamMsg('Нельзя удалить последний слот.', true); return; }
+            if (!confirm('Убрать этого ИИ из команды?')) return;
+            await aiPost('/api/ai/team/stop', { id }).catch(() => {});
+            card.remove();
+            await saveTeam();
+        }
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+
+$('saveTeamBtn').addEventListener('click', async () => {
+    try { await saveTeam(); } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+$('startAllBtn').addEventListener('click', async () => {
+    teamMsg('Запускаю включённых ботов по очереди…');
+    try {
+        const data = await aiPost('/api/ai/team/start-all', collectTeamPayload());
+        const ok = (data.results || []).filter((r) => r.ok).length;
+        const errs = (data.results || []).filter((r) => !r.ok).map((r) => `${r.label}: ${r.error}`).join(' | ');
+        teamMsg(`Запущено ${ok} из ${(data.results || []).length}${errs ? ' · Ошибки: ' + escapeHtml(errs) : ''}`, Boolean(errs));
+        loadTeam(); pollAiLogs();
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+$('stopAllBtn').addEventListener('click', async () => {
+    try { await aiPost('/api/ai/team/stop-all', {}); teamMsg('Все боты остановлены.'); pollTeam(); }
+    catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+
+// --- Зрение в интерфейсе ---
+function downscaleImageFile(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            const max = 1280;
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            const cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(img.width * scale));
+            cv.height = Math.max(1, Math.round(img.height * scale));
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            URL.revokeObjectURL(url);
+            resolve(cv.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = reject;
+        img.src = url;
+    });
+}
+async function uploadFrameDataUrl(dataUrl) {
+    const data = await aiPost('/api/ai/frame', { imageBase64: dataUrl, mimeType: 'image/jpeg', source: 'upload' });
+    showFrame(data.dataUrl || dataUrl, data.frame);
+    teamMsg('Кадр получен — теперь ИИ может на него смотреть 👀');
+}
+$('frameFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { await uploadFrameDataUrl(await downscaleImageFile(file)); }
+    catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+const frameDrop = $('frameDrop');
+frameDrop.addEventListener('dragover', (e) => { e.preventDefault(); frameDrop.classList.add('drag'); });
+frameDrop.addEventListener('dragleave', () => frameDrop.classList.remove('drag'));
+frameDrop.addEventListener('drop', async (e) => {
+    e.preventDefault(); frameDrop.classList.remove('drag');
+    const file = e.dataTransfer.files?.[0];
+    if (file) { try { await uploadFrameDataUrl(await downscaleImageFile(file)); } catch (err) { teamMsg(escapeHtml(err.message), true); } }
+});
+document.addEventListener('paste', async (e) => {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return;
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+    if (!item) return;
+    try { await uploadFrameDataUrl(await downscaleImageFile(item.getAsFile())); }
+    catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+$('captureBtn').addEventListener('click', async () => {
+    teamMsg('Беру кадр живого стрима с Twitch…');
+    try {
+        const data = await aiPost('/api/ai/capture-frame', { login: $('aiChannel').value.trim() || $('loginInput').value.trim() });
+        showFrame(data.dataUrl, data.frame);
+        teamMsg('Кадр с Twitch получен 📸');
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+$('visionPreviewBtn').addEventListener('click', async () => {
+    $('visionOut').innerHTML = '<span class="hint">ИИ смотрит на кадр… (это запрос к вашему провайдеру)</span>';
+    try {
+        await saveTeam(false);
+        const data = await aiPost('/api/ai/vision-preview', { type: 'vision-describe' });
+        $('visionOut').innerHTML = `<div class="idea">👁 Что видит ИИ:<br><b>${escapeHtml(data.text || '—')}</b></div>`;
+        if (data.dataUrl) showFrame(data.dataUrl, data.frame);
+    } catch (err) { $('visionOut').innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`; }
+});
+$('visionCommentBtn').addEventListener('click', async () => {
+    $('visionOut').innerHTML = '<span class="hint">Генерирую комментарий по кадру…</span>';
+    try {
+        await saveTeam(false);
+        const data = await aiPost('/api/ai/vision-comment', { send: true });
+        $('visionOut').innerHTML = data.text
+            ? `<div class="idea">${data.sent ? '💬 В чате от ИИ:' : '👁 Превью (бот не запущен):'}<br><b>${escapeHtml(data.text)}</b></div>` : '';
+    } catch (err) { $('visionOut').innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`; }
+});
+
+// --- Слух в интерфейсе ---
+let hearRecorder = null, hearStream = null, hearChunks = 0;
+function bufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step));
+    return btoa(binary);
+}
+async function sendAudioBlob(blob) {
+    const base64 = bufferToBase64(await blob.arrayBuffer());
+    const data = await aiPost('/api/ai/audio-chunk', { audioBase64: base64, mimeType: blob.type || 'audio/webm' });
+    $('hearStatus').textContent = `🎧 Слышу стримера: «${data.text.slice(0, 120)}»`;
+    pollTeam();
+    return data;
+}
+function stopHearing() {
+    try { hearRecorder?.stop(); } catch {}
+    hearStream?.getTracks().forEach((t) => t.stop());
+    hearRecorder = null; hearStream = null;
+    $('hearBtn').textContent = '🎧 Начать слушать';
+    $('hearBtn').classList.remove('primary');
+    $('hearBtn').classList.add('primary');
+    const st = $('hearStatus'); st.classList.remove('recording'); st.textContent = `Не слушаю (отправлено кусков: ${hearChunks})`;
+}
+$('hearBtn').addEventListener('click', async () => {
+    if (hearRecorder) { stopHearing(); return; }
+    try {
+        await saveTeam(false); // STT-настройки и слоты должны быть сохранены на сервере
+        const source = $('hearSource').value;
+        if (source === 'screen') {
+            const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+            const audioTracks = display.getAudioTracks();
+            if (!audioTracks.length) { display.getTracks().forEach((t) => t.stop()); throw new Error('Нет звуковой дорожки: выберите вкладку и включите «Поделиться звуком вкладки»'); }
+            display.getVideoTracks().forEach((t) => t.stop());
+            hearStream = new MediaStream(audioTracks);
+        } else {
+            hearStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+        const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => window.MediaRecorder?.isTypeSupported(m)) || '';
+        hearRecorder = new MediaRecorder(hearStream, mimeType ? { mimeType } : undefined);
+        hearChunks = 0;
+        hearRecorder.ondataavailable = async (e) => {
+            if (!e.data || !e.data.size) return;
+            hearChunks++;
+            const st = $('hearStatus');
+            st.textContent = `🔴 Слушаю… распознаю кусок №${hearChunks}`;
+            try { await sendAudioBlob(e.data); } catch (err) { st.textContent = '⚠️ ' + err.message; }
+        };
+        hearRecorder.start(20000);
+        $('hearBtn').textContent = '⏹ Перестать слушать';
+        const st = $('hearStatus'); st.classList.add('recording'); st.textContent = '🔴 Слушаю… первый кусок уйдёт на распознавание через ~20 сек';
+        teamMsg('Слух включён: звук пишется кусками по 20 сек и распознаётся вашим STT.');
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+$('transcribeFileBtn').addEventListener('click', async () => {
+    const file = $('audioFile').files[0];
+    if (!file) { teamMsg('Сначала выберите аудиофайл.', true); return; }
+    try {
+        await saveTeam(false);
+        $('hearStatus').textContent = '🎧 Распознаю файл…';
+        const reader = new FileReader();
+        reader.onload = async () => {
+            try {
+                const dataUrl = String(reader.result || '');
+                const data = await aiPost('/api/ai/audio-chunk', { audioBase64: dataUrl, mimeType: file.type || 'audio/webm' });
+                $('hearStatus').textContent = `🎧 Распознано: «${data.text.slice(0, 200)}»`;
+                pollTeam();
+            } catch (err) { $('hearStatus').textContent = '⚠️ ' + err.message; }
+        };
+        reader.readAsDataURL(file);
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+
 // ---------------- Инициализация ----------------
 if (channel?.login) {
     $('loginInput').value = channel.login;
@@ -554,7 +985,8 @@ renderTitle();
 updateAnnouncement();
 drawChart();
 loadAiStatus();
-setInterval(pollAiLogs, 3000);
+loadTeam();
+setInterval(() => { pollAiLogs(); pollTeam(); }, 3000);
 pollAiLogs();
 if (new URLSearchParams(location.search).get('ai_oauth') === 'ok') {
     aiMsg('✅ Twitch-бот подключён через OAuth! Проверьте ник бота и нажмите «Запустить ИИ в чат».');

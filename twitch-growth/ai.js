@@ -78,7 +78,18 @@ async function fetchJson(url, options) {
  * @param messages [{role:'system'|'user'|'assistant', content}]
  * @returns текст ответа модели (string)
  */
-async function aiChat(cfg, messages) {
+/** Прикрепить изображения к последнему user-сообщению в формате конкретного провайдера. */
+function attachImages(messages, images, format) {
+    if (!images.length) return messages;
+    const msgs = messages.map((m) => ({ ...m }));
+    for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i].role === 'user') { msgs[i] = { role: 'user', content: format(String(msgs[i].content || ''), images) }; break; }
+    }
+    return msgs;
+}
+
+async function aiChat(cfg, messages, opts = {}) {
+    const images = Array.isArray(opts.images) ? opts.images.filter((i) => i && i.dataBase64) : [];
     const provider = cfg.provider || 'openai';
     const model = String(cfg.model || '').trim();
     if (!model) throw new Error('Укажите модель (поле «Модель»)');
@@ -89,7 +100,10 @@ async function aiChat(cfg, messages) {
         if (!apiKey) throw new Error('Для Anthropic нужен API-ключ');
         const base = validateBaseUrl(cfg.baseUrl || PROVIDER_PRESETS.anthropic.baseUrl).toString().replace(/\/$/, '');
         const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-        const rest = messages.filter((m) => m.role !== 'system');
+        const rest = attachImages(messages.filter((m) => m.role !== 'system'), images, (text, imgs) => [
+            { type: 'text', text },
+            ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mimeType || 'image/jpeg', data: im.dataBase64 } })),
+        ]);
         const data = await fetchJson(`${base}/messages`, {
             method: 'POST',
             headers: {
@@ -114,7 +128,10 @@ async function aiChat(cfg, messages) {
         if (!apiKey) throw new Error('Для Gemini нужен API-ключ');
         const base = validateBaseUrl(cfg.baseUrl || PROVIDER_PRESETS.gemini.baseUrl).toString().replace(/\/$/, '');
         const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-        const rest = messages.filter((m) => m.role !== 'system');
+        const rest = attachImages(messages.filter((m) => m.role !== 'system'), images, (text, imgs) => [
+            { text },
+            ...imgs.map((im) => ({ inline_data: { mime_type: im.mimeType || 'image/jpeg', data: im.dataBase64 } })),
+        ]);
         const data = await fetchJson(`${base}/models/${encodeURIComponent(model)}:generateContent`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -122,7 +139,7 @@ async function aiChat(cfg, messages) {
                 ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
                 contents: rest.map((m) => ({
                     role: m.role === 'assistant' ? 'model' : 'user',
-                    parts: [{ text: m.content }],
+                    parts: Array.isArray(m.content) ? m.content : [{ text: m.content }],
                 })),
                 generationConfig: { temperature, maxOutputTokens: 300 },
             }),
@@ -145,10 +162,94 @@ async function aiChat(cfg, messages) {
             'Content-Type': 'application/json',
             ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
-        body: JSON.stringify({ model, messages, temperature, max_tokens: 300 }),
+        body: JSON.stringify({
+            model,
+            messages: attachImages(messages, images, (text, imgs) => [
+                { type: 'text', text },
+                ...imgs.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.mimeType || 'image/jpeg'};base64,${im.dataBase64}` } })),
+            ]),
+            temperature, max_tokens: 300,
+        }),
     });
     const text = String(data.choices?.[0]?.message?.content || '').trim();
     if (!text) throw new Error('Модель вернула пустой ответ');
+    return text;
+}
+
+const AUDIO_EXT = {
+    'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'mp4', 'audio/mpeg': 'mp3',
+    'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac', 'audio/flac': 'flac',
+};
+
+/**
+ * Распознать аудио в текст («слышать» стрим).
+ *  - openai-совместимые: POST {sttBaseUrl||baseUrl}/audio/transcriptions (Whisper API,
+ *    локальный faster-whisper-server / whisper.cpp server и т.п.), модель cfg.sttModel.
+ *  - gemini: аудио как часть generateContent.
+ *  - anthropic: аудио не принимает — нужна отдельная STT-служба (вернётся понятная ошибка).
+ */
+async function transcribeAudio(cfg, audioBuffer, mimeType = 'audio/webm') {
+    if (!audioBuffer || !audioBuffer.length) throw new Error('Пустое аудио');
+    const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const ext = AUDIO_EXT[cleanMime];
+    if (!ext) throw new Error(`Формат аудио не поддерживается: ${cleanMime}. Нужен webm/ogg/mp4/mp3/wav/aac/flac`);
+    const provider = cfg.provider || 'openai';
+    const apiKey = String(cfg.sttApiKey || cfg.apiKey || '').trim();
+
+    if (provider === 'gemini') {
+        if (!apiKey) throw new Error('Для распознавания через Gemini нужен API-ключ');
+        const base = validateBaseUrl(cfg.sttBaseUrl || cfg.baseUrl || PROVIDER_PRESETS.gemini.baseUrl).toString().replace(/\/$/, '');
+        const model = String(cfg.sttModel || cfg.model || 'gemini-2.0-flash').trim();
+        const data = await fetchJson(`${base}/models/${encodeURIComponent(model)}:generateContent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify({
+                contents: [{
+                    role: 'user',
+                    parts: [
+                        { text: 'Расшифруй эту аудиозапись дословно на языке оригинала. Верни только текст реплик, без пояснений, таймкодов и разметки.' },
+                        { inline_data: { mime_type: cleanMime, data: Buffer.from(audioBuffer).toString('base64') } },
+                    ],
+                }],
+                generationConfig: { temperature: 0, maxOutputTokens: 1000 },
+            }),
+        });
+        const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+        if (!text) throw new Error('Gemini не распознал речь (тишина или шум?)');
+        return text;
+    }
+
+    if (provider === 'anthropic' && !cfg.sttBaseUrl) {
+        throw new Error('Anthropic не принимает аудио. Для слуха выберите провайдера OpenAI/Gemini или локальный Whisper-сервер (задайте STT Base URL отдельно).');
+    }
+    // Если задан отдельный STT Base URL — всегда Whisper-совместимый API ниже,
+    // даже если основной чат-ИИ живёт у Anthropic/Gemini.
+
+    const base = validateBaseUrl(cfg.sttBaseUrl || cfg.baseUrl || PROVIDER_PRESETS.openai.baseUrl).toString().replace(/\/$/, '');
+    const form = new FormData();
+    form.append('file', new Blob([audioBuffer], { type: cleanMime }), `chunk.${ext}`);
+    form.append('model', String(cfg.sttModel || 'whisper-1').trim() || 'whisper-1');
+    form.append('response_format', 'json');
+    let res;
+    try {
+        res = await fetch(`${base}/audio/transcriptions`, {
+            method: 'POST',
+            headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+            body: form,
+            signal: AbortSignal.timeout(60000),
+        });
+    } catch (e) {
+        throw new Error(`STT-сервер недоступен (${base}): ${e.message}. Проверьте STT Base URL и что локальный Whisper-сервер запущен.`);
+    }
+    const textBody = await res.text();
+    let data = null;
+    try { data = JSON.parse(textBody); } catch {}
+    if (!res.ok) {
+        const detail = data?.error?.message || data?.error || textBody.slice(0, 200);
+        throw new Error(`STT вернул ${res.status}: ${String(detail).slice(0, 300)}`);
+    }
+    const text = String(data?.text || '').trim();
+    if (!text) throw new Error('STT не распознал речь (тишина или шум?)');
     return text;
 }
 
@@ -194,6 +295,9 @@ function buildSystemPrompt(cfg, ctx) {
         const c = ctx.channel;
         lines.push('', `Сейчас на канале: ${c.displayName || c.login}, в эфире: ${c.isLive ? 'да' : 'нет'}${c.game ? `, категория: ${c.game}` : ''}${c.title ? `, заголовок стрима: «${c.title}»` : ''}${typeof c.viewerCount === 'number' ? `, зрителей: ${c.viewerCount}` : ''}.`);
     }
+    if (ctx?.frame) {
+        lines.push('', `К этому сообщению прикреплён кадр со стрима (${ctx.frame.source || 'кадр'}, ${new Date(ctx.frame.ts || Date.now()).toLocaleTimeString('ru-RU')}). Описывай только то, что реально видно на кадре; если кадр тёмный или неинформативный — честно скажи, что по нему непонятно.`);
+    }
     if (ctx?.transcript?.length) {
         lines.push('', 'Последние реплики стримера (транскрипт):', ctx.transcript.slice(-12).map((t) => `- ${t.text}`).join('\n').slice(0, 2000));
     }
@@ -213,17 +317,26 @@ async function generateComment(cfg, ctx, task) {
         userPrompt = 'Сделай очень короткую сводку последних сообщений чата (1–2 предложения, без списка) — как итоги того, что обсуждали. Отправь это одним сообщением.';
     } else if (task.type === 'welcome') {
         userPrompt = `Нового зрителя зовут ${task.user}. Поприветствуй его одним коротким дружелюбным сообщением, представься ИИ-ассистентом и предложи задать вопрос (например, спросить про расписание).`;
+    } else if (task.type === 'vision') {
+        if (!ctx?.frame?.dataBase64) throw new Error('Нет кадра стрима: сначала нажмите «Взять кадр с Twitch» или загрузите скриншот');
+        userPrompt = 'Посмотри на прикреплённый кадр стрима. Сначала мысленно отметь: что за игра/сцена, что происходит, есть ли счёт/состояние, виден ли чат или лица. Затем напиши ОДИН короткий комментарий в чат по этому кадру (как ИИ-наблюдатель): отреагируй на происходящее или задай чату вопрос по кадру. Не описывай кадр целиком и не придумывай того, чего на нём нет.';
+    } else if (task.type === 'vision-describe') {
+        if (!ctx?.frame?.dataBase64) throw new Error('Нет кадра стрима: сначала нажмите «Взять кадр с Twitch» или загрузите скриншот');
+        userPrompt = 'Посмотри на прикреплённый кадр и опиши коротким связным текстом (3–5 предложений), что на нём происходит: игра/сцена, персонажи и действия, интерфейс и счёт, если читается. Только факты с кадра, без домыслов.';
+    } else if (task.type === 'hearing') {
+        userPrompt = 'Стример только что сказал реплики из транскрипта выше. Напиши ОДИН короткий комментарий ИИ-ассистента, живо реагируя на его последние слова (поддержи, прокомментируй, задай уместный вопрос чату). Не пересказывай транскрипт дословно.';
     } else {
         userPrompt = 'Напиши один уместный комментарий ассистента по текущему ходу стрима: отреагируй на последние реплики стримера/сообщения чата, поддержи разговор или оживи тишину вопросом к чату. Не задавай вопрос, на который уже есть ответ в контексте.';
     }
+    const useImages = ctx?.frame?.dataBase64 && (task.type === 'vision' || task.type === 'vision-describe' || cfg.visionEnabled);
     const raw = await aiChat(cfg, [
         { role: 'system', content: system },
         { role: 'user', content: userPrompt },
-    ]);
+    ], useImages ? { images: [ctx.frame] } : {});
     return sanitizeChatText(raw, {
         stopWords: String(cfg.stopWords || '').split(',').map((s) => s.trim()).filter(Boolean),
         allowLinks: Boolean(cfg.allowLinks),
     });
 }
 
-module.exports = { PROVIDER_PRESETS, aiChat, sanitizeChatText, buildSystemPrompt, generateComment, validateBaseUrl, isLocalUrl };
+module.exports = { PROVIDER_PRESETS, aiChat, transcribeAudio, sanitizeChatText, buildSystemPrompt, generateComment, validateBaseUrl, isLocalUrl };
