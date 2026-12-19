@@ -4,3 +4,5 @@ database.sqlite
 twitch-growth/.env
 twitch-growth/ai-config.json
 twitch-growth/ai-bots.json
+twitch-growth/sea-bundle.cjs
+twitch-growth/sea-prep.blob

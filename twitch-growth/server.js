@@ -22,6 +22,7 @@
 
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
@@ -31,10 +32,34 @@ const { AiChatBot, fetchStreamFrame } = require('./bot');
 const PORT = process.env.PORT || 3100;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// Сборка в один исполняемый файл: pkg (process.pkg) или Node SEA (.exe через postject)
+let nodeSea = null;
+try { nodeSea = require('node:sea'); } catch { /* старый Node без node:sea */ }
+const IS_SEA = Boolean(nodeSea && typeof nodeSea.isSea === 'function' && nodeSea.isSea());
+// В собранном .exe (pkg) __dirname — read-only снапшот внутри файла.
+// Писать настройки можно только рядом с exe (или в TWITCH_GROWTH_DATA_DIR,
+// а если и там нельзя — во временную папку пользователя).
+function pickDataDir() {
+    const candidates = [
+        process.env.TWITCH_GROWTH_DATA_DIR,
+        (process.pkg || IS_SEA) ? path.dirname(process.execPath) : __dirname,
+    ].filter(Boolean);
+    for (const dir of candidates) {
+        try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); return dir; } catch { /* следующая */ }
+    }
+    const fallback = path.join(os.tmpdir(), 'twitch-growth');
+    try { fs.mkdirSync(fallback, { recursive: true }); } catch {}
+    return fallback;
+}
+const DATA_DIR = pickDataDir();
+const IS_PACKAGED_EXE = Boolean(process.pkg) || IS_SEA;
 
 // ---------- мини-загрузчик .env (без зависимостей) ----------
 (function loadEnvFile() {
-    const envPath = path.join(__dirname, '.env');
+    // В exe .env лежит рядом с .exe (DATA_DIR), при запуске через node — рядом с server.js
+    const candidates = [path.join(DATA_DIR, '.env'), path.join(__dirname, '.env')];
+    const envPath = candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
+    if (!envPath) return;
     try {
         for (const lineRaw of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
             const line = lineRaw.trim();
@@ -374,7 +399,7 @@ async function handleAnnounce(req, res) {
 }
 
 // ---------- ИИ-ассистент: конфиг, маршруты, OAuth бота ----------
-const AI_CONFIG_FILE = path.join(__dirname, 'ai-config.json');
+const AI_CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 function defaultAiConfig() {
     const provider = PROVIDER_PRESETS[process.env.AI_PROVIDER] ? process.env.AI_PROVIDER : 'openai';
@@ -510,7 +535,7 @@ function aiLog(level, message) {
 // «главный» конфиг выше (ai-config.json) для совместимости со старым блоком 8.
 // Все боты делят teamShared: очередь отправки, глобальный интервал между
 // сообщениями ЛЮБОГО бота, последний кадр стрима, общий транскрипт слуха.
-const AI_BOTS_FILE = path.join(__dirname, 'ai-bots.json');
+const AI_BOTS_FILE = path.join(DATA_DIR, 'ai-bots.json');
 const MAX_AI_SLOTS = 10;
 
 function defaultTeamGlobal() {
@@ -1086,6 +1111,14 @@ function serveStatic(req, res, pathname) {
     if (!filePath.startsWith(PUBLIC_DIR)) {
         res.writeHead(403); return res.end('Forbidden');
     }
+    // В SEA-сборке (.exe) файлы интерфейса зашиты в бинарник как ассеты node:sea
+    if (IS_SEA && nodeSea && typeof nodeSea.getAsset === 'function') {
+        try {
+            const data = Buffer.from(nodeSea.getAsset(rel));
+            res.writeHead(200, { 'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream' });
+            return res.end(data);
+        } catch { /* ассета нет — обычный 404 ниже */ }
+    }
     fs.readFile(filePath, (err, data) => {
         if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('404'); }
         res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
@@ -1148,12 +1181,37 @@ const server = http.createServer(async (req, res) => {
     }
 });
 
+function openBrowser(url) {
+    if (process.env.TWITCH_GROWTH_NO_OPEN === '1') return;
+    try {
+        const { exec } = require('child_process');
+        const cmd = process.platform === 'win32'
+            ? `start "" "${url}"`
+            : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+        exec(cmd, () => {});
+    } catch { /* браузер откроют вручную по адресу выше */ }
+}
+
 if (require.main === module) {
+    server.on('error', (err) => {
+        console.error(`❌ Не удалось запустить сервер: ${err.message}`);
+        if (err.code === 'EADDRINUSE') console.error(`   Порт ${PORT} уже занят — закройте предыдущее окно программы или запустите с PORT=другой_порт`);
+        if (IS_PACKAGED_EXE) {
+            console.log('   (окно не закроется — нажмите Enter или Ctrl+C)');
+            setInterval(() => {}, 1000);
+            process.stdin.once('data', () => process.exit(1));
+        } else {
+            process.exit(1);
+        }
+    });
     server.listen(PORT, HOST, () => {
         console.log(`🎬 Twitch Growth запущен: http://localhost:${PORT}`);
         console.log(CLIENT_ID
             ? '   Helix API подключён ✅'
             : '   Helix не настроен — данные канала через decapi.me, офлайн — демо. Как подключить API: см. twitch-growth/README.md');
+        if (IS_PACKAGED_EXE) console.log(`   Файлы настроек: ${DATA_DIR} (ai-config.json, ai-bots.json, .env рядом с .exe)`);
+        console.log('   Остановка: закройте это окно или нажмите Ctrl+C');
+        if (IS_PACKAGED_EXE || process.argv.includes('--open')) openBrowser(`http://localhost:${PORT}`);
     });
 }
 

@@ -1,0 +1,19 @@
+{
+  "name": "twitch-growth",
+  "version": "1.0.0",
+  "description": "Twitch Growth — честный рост зрителей Twitch + ИИ-ассистенты в чате (зрение, слух, до 10 аккаунтов)",
+  "private": true,
+  "main": "server.js",
+  "bin": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build:exe": "npx -y @yao-pkg/pkg . --compress GZip --targets node22-win-x64 --output TwitchGrowth.exe",
+    "build:linux": "npx -y @yao-pkg/pkg . --compress GZip --targets node22-linux-x64 --output twitch-growth-linux",
+    "build:sea": "bash scripts/build-sea.sh TwitchGrowth.exe"
+  },
+  "pkg": {
+    "assets": [
+      "public/**/*"
+    ]
+  }
+}

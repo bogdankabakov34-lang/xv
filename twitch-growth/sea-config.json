@@ -1,0 +1,11 @@
+{
+  "main": "sea-bundle.cjs",
+  "output": "sea-prep.blob",
+  "disableExperimentalSEAWarning": true,
+  "useCodeCache": false,
+  "assets": {
+    "index.html": "public/index.html",
+    "style.css": "public/style.css",
+    "app.js": "public/app.js"
+  }
+}
