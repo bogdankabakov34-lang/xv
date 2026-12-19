@@ -344,6 +344,53 @@ function buildAnnouncement({ login, title, game, whenText }) {
     return { text: parts.join('\n'), link };
 }
 
+function extError(message, status = 502) {
+    const e = new Error(message);
+    e.status = status;
+    return e;
+}
+
+/** Отправить готовый текст анонса в Discord/Telegram стримера (используется и кампанией «Разгон до 30»). */
+async function sendExternalAnnouncement({ platform, login, title, game, whenText, textOverride, webhookUrl, botToken, chatId }) {
+    const { text, link } = textOverride
+        ? { text: String(textOverride).slice(0, 1900), link: `https://twitch.tv/${login}` }
+        : buildAnnouncement({ login, title, game, whenText });
+    const plat = String(platform || '').toLowerCase();
+    if (plat === 'discord') {
+        const urlStr = String(webhookUrl || process.env.DISCORD_WEBHOOK_URL || '');
+        let u;
+        try { u = new URL(urlStr); } catch { throw extError('Неверный Discord webhook URL', 400); }
+        if (!/(^|\.)discord(app)?\.com$/.test(u.hostname) || !u.pathname.startsWith('/api/webhooks/')) {
+            throw extError('Webhook должен быть вида discord.com/api/webhooks/...', 400);
+        }
+        const r = await fetch(urlStr, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: text }),
+            signal: AbortSignal.timeout(10000),
+        });
+        if (!r.ok) throw extError(`Discord вернул ${r.status}`);
+        return { link, sent: 'discord' };
+    }
+    if (plat === 'telegram') {
+        const token = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '');
+        const chat = String(chatId || process.env.TELEGRAM_CHAT_ID || '');
+        if (!token || !chat || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
+            throw extError('Укажите токен бота и chat_id (см. README) или задайте TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID в .env', 400);
+        }
+        const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: false }),
+            signal: AbortSignal.timeout(10000),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.ok) throw extError(`Telegram: ${data.description || r.status}`);
+        return { link, sent: 'telegram' };
+    }
+    throw extError('platform должна быть discord или telegram', 400);
+}
+
 async function handleAnnounce(req, res) {
     let body;
     try { body = await readBody(req); }
@@ -351,50 +398,20 @@ async function handleAnnounce(req, res) {
 
     const login = String(body.login || '').trim().replace(/^@/, '');
     if (!LOGIN_RE.test(login)) return sendJson(res, 400, { error: 'Укажите ник канала' });
-    const { text, link } = buildAnnouncement({
-        login,
-        title: String(body.title || '').slice(0, 200),
-        game: String(body.game || '').slice(0, 80),
-        whenText: String(body.whenText || '').slice(0, 120),
-    });
-
-    const platform = String(body.platform || '').toLowerCase();
     try {
-        if (platform === 'discord') {
-            const webhookUrl = String(body.webhookUrl || process.env.DISCORD_WEBHOOK_URL || '');
-            let u;
-            try { u = new URL(webhookUrl); } catch { return sendJson(res, 400, { error: 'Неверный Discord webhook URL' }); }
-            if (!/(^|\.)discord(app)?\.com$/.test(u.hostname) || !u.pathname.startsWith('/api/webhooks/')) {
-                return sendJson(res, 400, { error: 'Webhook должен быть вида discord.com/api/webhooks/...' });
-            }
-            const r = await fetch(webhookUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ content: text }),
-                signal: AbortSignal.timeout(10000),
-            });
-            if (!r.ok) return sendJson(res, 502, { error: `Discord вернул ${r.status}` });
-            return sendJson(res, 200, { ok: true, sent: 'discord', link });
-        }
-        if (platform === 'telegram') {
-            const botToken = String(body.botToken || process.env.TELEGRAM_BOT_TOKEN || '');
-            const chatId = String(body.chatId || process.env.TELEGRAM_CHAT_ID || '');
-            if (!botToken || !chatId || !/^\d+:[A-Za-z0-9_-]+$/.test(botToken)) {
-                return sendJson(res, 400, { error: 'Укажите токен бота и chat_id (см. README) или задайте TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID в .env' });
-            }
-            const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: false }),
-                signal: AbortSignal.timeout(10000),
-            });
-            const data = await r.json().catch(() => ({}));
-            if (!r.ok || !data.ok) return sendJson(res, 502, { error: `Telegram: ${data.description || r.status}` });
-            return sendJson(res, 200, { ok: true, sent: 'telegram', link });
-        }
-        return sendJson(res, 400, { error: 'platform должна быть discord или telegram' });
+        const { link, sent } = await sendExternalAnnouncement({
+            platform: body.platform,
+            login,
+            title: String(body.title || '').slice(0, 200),
+            game: String(body.game || '').slice(0, 80),
+            whenText: String(body.whenText || '').slice(0, 120),
+            webhookUrl: body.webhookUrl,
+            botToken: body.botToken,
+            chatId: body.chatId,
+        });
+        return sendJson(res, 200, { ok: true, sent, link });
     } catch (e) {
-        return sendJson(res, 502, { error: `Не удалось отправить: ${e.message}` });
+        return sendJson(res, e.status || 502, { error: e.message.startsWith('fetch') ? `Не удалось отправить: ${e.message}` : e.message });
     }
 }
 
@@ -1093,6 +1110,120 @@ async function handleAiOAuthCallback(req, res, url) {
     } catch (e) { return fail(e.message); }
 }
 
+// ---------- Кампания «Разгон до N реальных зрителей» ----------
+// Сервер сам следит за РЕАЛЬНЫМ онлайном канала (Helix/decapi) и на отметках
+// 25/50/75/100% цели шлёт поздравления в Discord/Telegram стримера.
+// Зрителей это не создаёт и не имитирует — только честно измеряет прогресс
+// и помогает приглашать настоящих людей (см. блок 10 в интерфейсе).
+function campaignLevels(goal) {
+    const levels = [0.25, 0.5, 0.75, 1].map((f) => Math.max(1, Math.ceil(goal * f)));
+    return [...new Set(levels)].sort((a, b) => a - b);
+}
+
+let campaignWatch = null; // {login, goal, levels, reached:[], lastViewers, startedAt, timer, notify:{discord:{on,webhookUrl}, telegram:{on,botToken,chatId}}, title, game}
+
+function campaignPublicStatus() {
+    if (!campaignWatch) return { active: false };
+    const { timer, notify, ...rest } = campaignWatch;
+    return {
+        active: true,
+        ...rest,
+        notify: {
+            discord: Boolean(notify?.discord?.on),
+            telegram: Boolean(notify?.telegram?.on),
+        },
+        progressPct: campaignWatch.goal ? Math.min(100, Math.round(((campaignWatch.lastViewers || 0) / campaignWatch.goal) * 100)) : 0,
+    };
+}
+
+async function campaignNotify(level, data) {
+    const w = campaignWatch;
+    if (!w) return;
+    const text = `🎉 Нас уже ${level} зрителей на стриме! Спасибо каждому, кто зашёл 💜\n${data.title ? `Сейчас: ${data.title}\n` : ''}👉 https://twitch.tv/${w.login}`;
+    const jobs = [];
+    if (w.notify?.discord?.on) jobs.push(sendExternalAnnouncement({ platform: 'discord', login: w.login, textOverride: text, webhookUrl: w.notify.discord.webhookUrl }));
+    if (w.notify?.telegram?.on) jobs.push(sendExternalAnnouncement({ platform: 'telegram', login: w.login, textOverride: text, botToken: w.notify.telegram.botToken, chatId: w.notify.telegram.chatId }));
+    for (const job of jobs) {
+        try { await job; aiLog('ok', `Кампания: отметка ${level} зрителей — анонс отправлен ✅`); }
+        catch (e) { aiLog('error', `Кампания: не удалось отправить анонс отметки ${level}: ${e.message}`); }
+    }
+    if (!jobs.length) aiLog('ok', `Кампания: достигнута отметка ${level} зрителей (уведомления наружу выключены)`);
+}
+
+async function campaignTick() {
+    const w = campaignWatch;
+    if (!w) return;
+    try {
+        const data = await getChannelData(w.login);
+        const current = typeof data.viewerCount === 'number' ? data.viewerCount : 0;
+        const prev = w.lastViewers;
+        w.lastViewers = current;
+        w.isLive = Boolean(data.isLive);
+        w.title = data.title || w.title || '';
+        w.game = data.game || w.game || '';
+        w.updatedAt = new Date().toISOString();
+        for (const level of w.levels) {
+            if (w.reached.includes(level)) continue;
+            if (current >= level) {
+                w.reached.push(level);
+                // Первый замер — базовая линия: уже достигнутые отметки не анонсируем задним числом
+                if (prev !== null && prev !== undefined && prev < level) {
+                    await campaignNotify(level, data);
+                } else if (prev === null || prev === undefined) {
+                    aiLog('info', `Кампания: стартовая точка ${current} зрителей (отметка ${level} уже пройдена)`);
+                }
+            }
+        }
+    } catch (e) {
+        aiLog('error', `Кампания: не удалось проверить онлайн: ${e.message}`);
+    }
+}
+
+function stopCampaignWatch() {
+    if (campaignWatch?.timer) clearInterval(campaignWatch.timer);
+    campaignWatch = null;
+}
+
+async function handleCampaignStart(req, res) {
+    const body = await readAiBody(req, res); if (!body) return;
+    const login = String(body.login || '').trim().replace(/^@/, '').toLowerCase();
+    if (!LOGIN_RE.test(login)) return sendJson(res, 400, { error: 'Укажите корректный ник канала' });
+    const goal = Math.round(clampNum(body.goal, 5, 1000, 30));
+    stopCampaignWatch();
+    const notifySrc = body.notify || {};
+    campaignWatch = {
+        login,
+        goal,
+        levels: campaignLevels(goal),
+        reached: [],
+        lastViewers: null,
+        isLive: null,
+        title: '',
+        game: '',
+        startedAt: new Date().toISOString(),
+        updatedAt: null,
+        timer: null,
+        notify: {
+            discord: { on: Boolean(notifySrc.discord), webhookUrl: String(body.discordWebhookUrl || process.env.DISCORD_WEBHOOK_URL || '') },
+            telegram: { on: Boolean(notifySrc.telegram), botToken: String(body.telegramBotToken || ''), chatId: String(body.telegramChatId || '') },
+        },
+    };
+    if (notifySrc.discord && !campaignWatch.notify.discord.webhookUrl) {
+        aiLog('warn', 'Кампания: Discord включён, но webhook не задан — отметка уйдёт только в лог');
+    }
+    campaignTick().catch(() => {});
+    campaignWatch.timer = setInterval(() => { campaignTick().catch(() => {}); }, 30_000);
+    campaignWatch.timer.unref?.();
+    aiLog('info', `Кампания «Разгон до ${goal}» запущена для ${login} (отметки: ${campaignWatch.levels.join(', ')})`);
+    return sendJson(res, 200, { ok: true, campaign: campaignPublicStatus() });
+}
+
+function handleCampaignStop(req, res) {
+    stopCampaignWatch();
+    aiLog('info', 'Кампания остановлена');
+    return sendJson(res, 200, { ok: true, campaign: { active: false } });
+}
+
 // ---------- статика ----------
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -1171,6 +1302,10 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && url.pathname === '/api/ai/audio-chunk') return handleAudioChunk(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/transcribe') return handleAudioChunk(req, res);
         if (req.method === 'GET' && url.pathname === '/api/ai/transcript') return handleTranscriptGet(req, res);
+        // Кампания «Разгон до N реальных зрителей»
+        if (req.method === 'GET' && url.pathname === '/api/campaign/status') return sendJson(res, 200, { campaign: campaignPublicStatus() });
+        if (req.method === 'POST' && url.pathname === '/api/campaign/start') return handleCampaignStart(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/campaign/stop') return handleCampaignStop(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/validate-twitch') return handleAiValidateTwitch(req, res);
         if (req.method === 'GET' && url.pathname === '/api/ai/oauth/start') return handleAiOAuthStart(req, res, url);
         if (req.method === 'GET' && url.pathname === '/api/ai/oauth/callback') return handleAiOAuthCallback(req, res, url);
@@ -1215,4 +1350,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { server, demoChannel, buildAnnouncement, getChannelData, aiBot };
+module.exports = { server, demoChannel, buildAnnouncement, getChannelData, aiBot, campaignLevels, sendExternalAnnouncement };

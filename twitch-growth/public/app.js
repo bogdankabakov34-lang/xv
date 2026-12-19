@@ -975,6 +975,171 @@ $('transcribeFileBtn').addEventListener('click', async () => {
     } catch (err) { teamMsg(escapeHtml(err.message), true); }
 });
 
+// ---------------- Кампания «Разгон до N зрителей» ----------------
+const CAMP_CHECKS = [
+    'Стрим в категории, где вы реально вверху каталога (проверьте медиану в блоке 5)',
+    'Заголовок оценён оптимизатором минимум на 75/100 (блок 3)',
+    'Анонс за час до эфира во все свои соцсети (блок 4)',
+    'Старт в прайм-тайм по тепловой карте (блок 5)',
+    'Каждый зашедший поприветствован лично — это удерживает людей',
+    'Лучший момент эфира нарезан в клип и выложен в Shorts/Клипы со ссылкой на канал',
+    'После стрима — рейд каналу вашего размера (список ниже)',
+    'Пост «нас уже N зрителей» или приглашение другу — шаблоном ниже',
+];
+let campLastViewers = null;
+let campPollTimer = null;
+let campRaidTarget = '';
+
+function campMsg(html, isError = false) {
+    $('campMsg').innerHTML = html ? `<span class="${isError ? 'err' : 'ok'}">${html}</span>` : '';
+}
+function campGoalVal() {
+    const v = parseInt($('campGoal').value, 10);
+    return Number.isFinite(v) ? Math.min(1000, Math.max(5, v)) : 30;
+}
+function campLevels(goal) {
+    return [...new Set([0.25, 0.5, 0.75, 1].map((f) => Math.max(1, Math.ceil(goal * f))))].sort((a, b) => a - b);
+}
+function updateCampaignDisplay(viewers, reachedFromServer) {
+    if (typeof viewers === 'number') campLastViewers = viewers;
+    const goal = campGoalVal();
+    $('campGoalLabel').textContent = String(goal);
+    $('campGoalStat').textContent = String(goal);
+    if (campLastViewers !== null && campLastViewers !== undefined) {
+        $('campViewers').textContent = String(campLastViewers);
+        $('campProgress').textContent = `${Math.min(100, Math.round((campLastViewers / goal) * 100))}%`;
+        $('campBar').style.width = `${Math.min(100, (campLastViewers / goal) * 100)}%`;
+        const reached = reachedFromServer || campLevels(goal).filter((l) => campLastViewers >= l);
+        $('campReached').textContent = reached.length ? reached.join(', ') : '—';
+    }
+}
+function renderCampChecks() {
+    const saved = store.get('tg_camp_checks', {});
+    $('campChecks').innerHTML = CAMP_CHECKS.map((text, i) => {
+        const key = 'camp_' + i;
+        const done = Boolean(saved[key]);
+        return `<label class="checkItem ${done ? 'done' : ''}"><input type="checkbox" data-key="${key}" ${done ? 'checked' : ''}><span>${escapeHtml(text)}</span></label>`;
+    }).join('');
+    document.querySelectorAll('#campChecks input').forEach((cb) => cb.addEventListener('change', () => {
+        const s = store.get('tg_camp_checks', {}); s[cb.dataset.key] = cb.checked; store.set('tg_camp_checks', s); renderCampChecks();
+    }));
+}
+function renderCampaignStatus(campaign) {
+    if (!campaign || !campaign.active) {
+        $('campStatus').innerHTML = 'Мониторинг выключен. Запустите его — сервер будет сам проверять ваш реальный онлайн каждые 30 секунд и поздравлять аудиторию на отметках цели.';
+        return;
+    }
+    updateCampaignDisplay(campaign.lastViewers, campaign.reached);
+    $('campStatus').innerHTML = `🟢 Мониторинг идёт: <b>${escapeHtml(campaign.login)}</b> · цель ${campaign.goal} · сейчас ${campaign.lastViewers ?? '…'} зрителей`
+        + `${campaign.isLive === false ? ' · канал офлайн' : campaign.isLive ? ' · в эфире 🔴' : ''}`
+        + `${campaign.updatedAt ? ` · проверено ${new Date(campaign.updatedAt).toLocaleTimeString('ru-RU')}` : ''}`
+        + `<br>Отметки: ${campaign.levels.map((l) => campaign.reached.includes(l) ? `<b>${l} ✅</b>` : String(l)).join(' · ')}`;
+}
+async function pollCampaign() {
+    try {
+        const data = await (await fetch('/api/campaign/status')).json();
+        renderCampaignStatus(data.campaign);
+    } catch { /* не критично */ }
+}
+function startCampPolling() {
+    clearInterval(campPollTimer);
+    campPollTimer = setInterval(pollCampaign, 5000);
+    pollCampaign();
+}
+$('campGoal').addEventListener('input', () => updateCampaignDisplay(campLastViewers));
+$('campRefreshBtn').addEventListener('click', async () => {
+    const login = $('campLogin').value.trim() || $('loginInput').value.trim();
+    if (!login) { campMsg('Сначала укажите ник канала.', true); return; }
+    try {
+        const data = await (await fetch(`/api/channel?login=${encodeURIComponent(login)}`)).json();
+        updateCampaignDisplay(data.viewerCount);
+        campMsg(data.isLive ? `Канал в эфире: ${data.viewerCount} зрителей сейчас.` : 'Канал офлайн: зрителей 0. Запустите стрим в прайм-тайм — и вперёд.');
+    } catch (e) { campMsg(escapeHtml(e.message), true); }
+});
+$('campStartBtn').addEventListener('click', async () => {
+    const login = $('campLogin').value.trim() || $('loginInput').value.trim();
+    if (!login) { campMsg('Укажите ник канала.', true); return; }
+    campMsg('Запускаю мониторинг…');
+    try {
+        const data = await aiPost('/api/campaign/start', {
+            login,
+            goal: campGoalVal(),
+            notify: { discord: $('campNotifyDiscord').checked, telegram: $('campNotifyTelegram').checked },
+            discordWebhookUrl: $('discordWebhook').value.trim(),
+            telegramBotToken: $('tgToken').value.trim(),
+            telegramChatId: $('tgChat').value.trim(),
+        });
+        campMsg(`Мониторинг цели ${data.campaign.goal} запущен ✅ Отметки: ${data.campaign.levels.join(', ')}`);
+        startCampPolling();
+    } catch (e) { campMsg(escapeHtml(e.message), true); }
+});
+$('campStopBtn').addEventListener('click', async () => {
+    try {
+        await aiPost('/api/campaign/stop', {});
+        clearInterval(campPollTimer);
+        campMsg('Мониторинг остановлен.');
+        renderCampaignStatus({ active: false });
+    } catch (e) { campMsg(escapeHtml(e.message), true); }
+});
+
+function campTemplate(kind) {
+    const d = currentAnnData();
+    const link = `https://twitch.tv/${d.login}`;
+    const viewers = campLastViewers ?? 0;
+    if (kind === 'invite') return `Друзья, зову на стрим! 🎬\n${d.title || 'Стрим начался'}${d.game ? ` — ${d.game}` : ''}${d.whenText ? `, ${d.whenText}` : ''}\nСейчас нас уже ${viewers} — приводите друга, в чате всегда рады новым людям 💜\n${link}`;
+    if (kind === 'milestone') return `🎉 Нас уже ${viewers} зрителей на стриме! Спасибо каждому, кто зашёл 💜\nКто ещё не с нами — загляните: ${link}${d.title ? `\nСейчас: ${d.title}` : ''}`;
+    return `Спасибо за сегодняшний стрим всем, кто был в чате! 💜\nОтправляем рейд дальше к коллегам${campRaidTarget ? ` — /raid ${campRaidTarget}` : ''} — загляните и к ним тоже!`;
+}
+$('campTplInvite').addEventListener('click', () => { $('campTplText').value = campTemplate('invite'); });
+$('campTplMilestone').addEventListener('click', () => { $('campTplText').value = campTemplate('milestone'); });
+$('campTplRaid').addEventListener('click', () => { $('campTplText').value = campTemplate('raid'); });
+$('campCopyTpl').addEventListener('click', async () => {
+    if (!$('campTplText').value) { $('campTplText').value = campTemplate('invite'); }
+    try { await navigator.clipboard.writeText($('campTplText').value); }
+    catch { $('campTplText').select(); document.execCommand('copy'); }
+    $('campCopyMsg').textContent = 'Скопировано ✅';
+    setTimeout(() => ($('campCopyMsg').textContent = ''), 2500);
+});
+
+$('campRaidBtn').addEventListener('click', async () => {
+    const game = $('annGame').value.trim() || channel?.game || '';
+    if (game) $('campDirectoryLink').href = `https://www.twitch.tv/directory/category/${encodeURIComponent(game)}`;
+    $('campRaidOut').innerHTML = '<span class="hint">Ищу каналы вашего размера…</span>';
+    if (!game) {
+        $('campRaidOut').innerHTML = '<span class="hint">Сначала укажите игру (блок 4) или проверьте канал (блок 1) — тогда подберём рейд-цели по вашей категории. Каталог выше можно открыть вручную.</span>';
+        return;
+    }
+    try {
+        const data = await (await fetch(`/api/category?game=${encodeURIComponent(game)}`)).json();
+        const small = data.stats?.smallChannels || [];
+        if (!small.length) {
+            $('campRaidOut').innerHTML = `${data.demo ? '<span class="hint">Демо-режим аналитики: ' + escapeHtml(data.note || '') + '</span><br>' : ''}<span class="hint">В топе категории не нашлось живых каналов на 3–60 зрителей (или API не настроен). Откройте каталог по ссылке выше и найдите такой канал вручную, затем нажмите на него в этом списке ещё раз после загрузки.</span>`;
+            return;
+        }
+        $('campRaidOut').innerHTML = '<span class="hint">Нажмите на канал — ниже появится готовая команда рейда:</span><br>' +
+            small.map((s) => `<button type="button" class="smallCh" data-raid-user="${escapeHtml(s.login)}">${escapeHtml(s.displayName)} · 👁 ${s.viewerCount}</button>`).join('') +
+            `<div id="campRaidCmd" class="idea" style="margin-top:8px">Команда появится здесь.</div>`;
+    } catch (e) {
+        $('campRaidOut').innerHTML = `<span class="err">${escapeHtml(e.message)}</span>`;
+    }
+});
+$('campRaidOut').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-raid-user]');
+    if (!btn) return;
+    campRaidTarget = btn.dataset.raidUser;
+    const el = $('campRaidCmd');
+    if (el) el.innerHTML = `Готово: в своём чате канала напишите <b>/raid ${escapeHtml(campRaidTarget)}</b> в последние минуты стрима (или сделайте рейд кнопкой на дашборде Twitch после эфира).`;
+    $('campTplText').value = campTemplate('raid');
+});
+
+// Канал из блока 1 подтягивается в кампанию и обновляет прогресс
+const _renderChannelForCampaign = renderChannel;
+renderChannel = function (ch) {
+    _renderChannelForCampaign(ch);
+    if (ch?.login && !$('campLogin').value.trim()) $('campLogin').value = ch.login;
+    updateCampaignDisplay(ch.viewerCount);
+};
+
 // ---------------- Инициализация ----------------
 if (channel?.login) {
     $('loginInput').value = channel.login;
@@ -986,6 +1151,11 @@ updateAnnouncement();
 drawChart();
 loadAiStatus();
 loadTeam();
+renderCampChecks();
+fetch('/api/campaign/status').then((r) => r.json()).then((d) => {
+    if (d.campaign?.active) { $('campLogin').value = d.campaign.login || ''; $('campGoal').value = d.campaign.goal || 30; startCampPolling(); }
+    else renderCampaignStatus(d.campaign);
+}).catch(() => {});
 setInterval(() => { pollAiLogs(); pollTeam(); }, 3000);
 pollAiLogs();
 if (new URLSearchParams(location.search).get('ai_oauth') === 'ok') {

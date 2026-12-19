@@ -323,6 +323,64 @@
     <p class="hint">Роли — шаблоны характера и разрешений: 🎙 комментатор, 🛡 модератор-помощник (отвечает по правилам; сам никого не банит), ❓ FAQ, 👁 аналитик (зрение), 🎧 слушатель (реагирует на реплики), 📣 хайп. После выбора роли поля можно поправить вручную. Кнопки запуска каждого слота сначала сохраняют всю команду.</p>
   </section>
 
+  <!-- 10. РАЗГОН ДО N ЗРИТЕЛЕЙ -->
+  <section class="card" id="campaign">
+    <h2>10. 🚀 Разгон до <span id="campGoalLabel">30</span> зрителей <span class="hint">(реальных — без накрутки)</span></h2>
+    <p class="hint">Честный способ набрать первые десятки зрителей: сервер следит за вашим <em>настоящим</em> онлайном каждые 30 секунд
+    и на отметках 25% / 50% / 75% / 100% цели сам поздравит аудиторию и пошлёт анонсы в ваши Discord/Telegram.
+    Зрителей это не создаёт из воздуха — их приводят анонсы, клипы, рейды и совместные стримы по чек-листу ниже.</p>
+
+    <div class="stats" style="margin-top:12px">
+      <div class="stat"><span>Зрителей сейчас (реально)</span><b id="campViewers">—</b></div>
+      <div class="stat"><span>Цель</span><b id="campGoalStat">30</b></div>
+      <div class="stat"><span>Прогресс</span><b id="campProgress">—</b></div>
+      <div class="stat"><span>Отметки достигнуты</span><b id="campReached">—</b></div>
+    </div>
+    <div class="scorebar"><div class="scorefill" id="campBar" style="width:0%"></div></div>
+    <div id="campStatus" class="hint">Мониторинг выключен. Заполните цель и нажмите «Запустить мониторинг» — или просто пользуйтесь чек-листом вручную.</div>
+
+    <div class="grid2">
+      <label>Канал (ник)
+        <input id="campLogin" placeholder="ваш_ник">
+      </label>
+      <label>Цель по зрителям (5–1000)
+        <input id="campGoal" type="number" min="5" max="1000" step="5" value="30">
+      </label>
+    </div>
+    <div class="toggles">
+      <label class="check"><input type="checkbox" id="campNotifyDiscord"> На отметках отправлять анонс в Discord (webhook — из блока 4)</label>
+      <label class="check"><input type="checkbox" id="campNotifyTelegram"> На отметках отправлять анонс в Telegram (токен/chat_id — из блока 4)</label>
+    </div>
+    <div class="row">
+      <button type="button" id="campStartBtn" class="primary">▶️ Запустить мониторинг цели</button>
+      <button type="button" id="campStopBtn">⏹ Остановить</button>
+      <button type="button" id="campRefreshBtn">🔄 Обновить онлайн сейчас</button>
+      <span id="campMsg"></span>
+    </div>
+
+    <h3>Чек-лист разгона</h3>
+    <div id="campChecks"></div>
+
+    <h3>Шаблоны приглашений (копируйте в соцсети и чат)</h3>
+    <div class="row">
+      <button type="button" id="campTplInvite">1️⃣ Приглашение друзьям</button>
+      <button type="button" id="campTplMilestone">2️⃣ «Нас уже N!»</button>
+      <button type="button" id="campTplRaid">3️⃣ Рейд после стрима</button>
+    </div>
+    <textarea id="campTplText" rows="4" readonly></textarea>
+    <div class="row">
+      <button type="button" id="campCopyTpl" class="primary">📋 Копировать шаблон</button>
+      <span id="campCopyMsg" class="ok"></span>
+    </div>
+
+    <h3>Рейд-цели: каналы вашего размера в вашей категории</h3>
+    <div class="row">
+      <button type="button" id="campRaidBtn">🔍 Найти каналы 3–60 зрителей</button>
+      <a id="campDirectoryLink" href="https://www.twitch.tv/directory" target="_blank" rel="noopener">Каталог Twitch ↗</a>
+    </div>
+    <div id="campRaidOut" class="hint">После стрима сделайте рейд такому каналу командой <code>/raid ник</code> в своём чате (или кнопкой на дашборде Twitch) — это честный способ обменяться аудиторией. Нажмите на канал ниже, чтобы получить команду.</div>
+  </section>
+
 </main>
 <footer class="foot">Twitch Growth · данные: Twitch Helix API / decapi.me · не является продуктом Twitch, язык интерфейса — русский</footer>
 <script src="/app.js"></script>
