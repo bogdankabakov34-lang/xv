@@ -331,6 +331,219 @@ $('planBtn').addEventListener('click', () => {
         days.map((d) => `<li>${escapeHtml(d)}</li>`).join('') + '</ul></div>';
 });
 
+// ---------------- ИИ-ассистент ----------------
+let aiPresets = {};
+let aiClearApiKey = false;
+let aiClearBotToken = false;
+let aiLogsSeen = 0;
+
+function aiMsg(html, isError = false) {
+    $('aiMsg').innerHTML = html ? `<span class="${isError ? 'err' : 'ok'}">${html}</span>` : '';
+}
+function providerPreset() { return aiPresets[$('aiProvider').value] || {}; }
+
+function collectAiConfig() {
+    const cfg = {
+        provider: $('aiProvider').value,
+        baseUrl: $('aiBaseUrl').value.trim(),
+        model: $('aiModel').value.trim(),
+        apiKey: $('aiApiKey').value,
+        temperature: parseFloat($('aiTemperature').value),
+        botUsername: $('aiBotUsername').value.trim(),
+        botToken: $('aiBotToken').value,
+        channel: $('aiChannel').value.trim() || ($('loginInput').value || '').trim(),
+        persona: $('aiPersona').value,
+        contextText: $('aiContext').value,
+        stopWords: $('aiStopWords').value,
+        allowLinks: $('aiAllowLinks').checked,
+        autoComment: $('aiAutoComment').checked,
+        answerMentions: $('aiAnswer').checked,
+        welcome: $('aiWelcome').checked,
+        onlyWhenLive: $('aiOnlyLive').checked,
+        autoIntervalSec: parseInt($('aiInterval').value, 10),
+        silenceSec: parseInt($('aiSilence').value, 10),
+    };
+    if (aiClearApiKey) { cfg.clearApiKey = true; cfg.apiKey = ''; }
+    if (aiClearBotToken) { cfg.clearBotToken = true; cfg.botToken = ''; }
+    return cfg;
+}
+
+async function aiPost(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    return data;
+}
+
+function applyAiConfig(cfg) {
+    if (!cfg) return;
+    if (cfg.provider && $('aiProvider').querySelector(`option[value="${cfg.provider}"]`)) $('aiProvider').value = cfg.provider;
+    $('aiBaseUrl').value = cfg.baseUrl || '';
+    $('aiModel').value = cfg.model || '';
+    $('aiTemperature').value = cfg.temperature ?? 0.7;
+    $('aiTempVal').textContent = String(cfg.temperature ?? 0.7);
+    $('aiBotUsername').value = cfg.botUsername || '';
+    $('aiChannel').value = cfg.channel || ($('loginInput').value || '');
+    $('aiPersona').value = cfg.persona || '';
+    $('aiContext').value = cfg.contextText || '';
+    $('aiStopWords').value = cfg.stopWords || '';
+    $('aiAllowLinks').checked = Boolean(cfg.allowLinks);
+    $('aiAutoComment').checked = cfg.autoComment !== false;
+    $('aiAnswer').checked = cfg.answerMentions !== false;
+    $('aiWelcome').checked = Boolean(cfg.welcome);
+    $('aiOnlyLive').checked = cfg.onlyWhenLive !== false;
+    $('aiInterval').value = cfg.autoIntervalSec || 300;
+    $('aiSilence').value = cfg.silenceSec || 180;
+    const preset = providerPreset();
+    $('aiApiKey').placeholder = cfg.apiKeySet ? `Сохранён: ${cfg.apiKeyMasked} (пусто = не менять)` : (preset.keyHint || 'API-ключ провайдера');
+    $('aiApiKey').value = '';
+    $('aiBotToken').placeholder = cfg.botTokenSet ? `Сохранён: ${cfg.botTokenMasked} (пусто = не менять)` : 'oauth:…';
+    $('aiBotToken').value = '';
+    aiClearApiKey = false; aiClearBotToken = false;
+}
+
+function renderAiStatus(data) {
+    const bot = data.bot || {};
+    const conf = data.configured || data.config || {};
+    const badge = $('aiBotState');
+    const stateRu = { running: '● в чате', starting: '● запуск…', error: '● ошибка', stopped: 'выключен' }[bot.state] || bot.state || 'выключен';
+    badge.textContent = stateRu;
+    badge.className = 'badge st-' + (bot.state || 'stopped');
+    $('startAiBtn').disabled = bot.state === 'running' || bot.state === 'starting';
+    $('stopAiBtn').disabled = bot.state === 'stopped';
+    $('aiStatus').innerHTML =
+        `ИИ: <b>${conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
+        `Twitch-бот: <b>${conf.twitchBotReady ? '✅ готов' : '⚠️ нет токена/ника'}</b> · ` +
+        `Helix (для OAuth): <b>${data.configured?.helixConfigured || conf.helixConfigured ? '✅' : '⚠️ нет CLIENT_ID/SECRET в .env'}</b>` +
+        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}` : '') +
+        (bot.lastError ? `<br><span class="err">Последняя ошибка: ${escapeHtml(bot.lastError)}</span>` : '');
+}
+
+async function loadAiStatus() {
+    try {
+        const r = await fetch('/api/ai/status');
+        const data = await r.json();
+        if (data.providers) aiPresets = data.providers;
+        applyAiConfig(data.config);
+        renderAiStatus(data);
+    } catch (e) {
+        $('aiStatus').innerHTML = `<span class="err">Не удалось загрузить настройки ИИ: ${escapeHtml(e.message)}</span>`;
+    }
+}
+
+async function pollAiLogs() {
+    try {
+        const r = await fetch('/api/ai/logs');
+        const data = await r.json();
+        const logs = data.logs || [];
+        if (logs.length !== aiLogsSeen) {
+            aiLogsSeen = logs.length;
+            $('aiLogs').textContent = logs.length
+                ? logs.map((l) => `[${new Date(l.ts).toLocaleTimeString('ru-RU')} ${l.level}] ${l.message}`).join('\n')
+                : 'Логов пока нет.';
+            $('aiLogs').scrollTop = $('aiLogs').scrollHeight;
+        }
+        // статус бота мог измениться — подтягиваем свежий /api/ai/status целиком
+        const s = await (await fetch('/api/ai/status')).json().catch(() => null);
+        if (s) renderAiStatus(s);
+    } catch { /* лог — не критично */ }
+}
+
+$('aiProvider').addEventListener('change', () => {
+    const p = providerPreset();
+    if (p.baseUrl) $('aiBaseUrl').value = p.baseUrl;
+    if (p.model) $('aiModel').value = p.model;
+    $('aiApiKey').placeholder = p.keyHint || '';
+});
+$('aiTemperature').addEventListener('input', (e) => { $('aiTempVal').textContent = e.target.value; });
+$('clearAiKey').addEventListener('click', () => { aiClearApiKey = true; $('aiApiKey').value = ''; aiMsg('Ключ ИИ будет удалён при сохранении.'); });
+$('clearBotToken').addEventListener('click', () => { aiClearBotToken = true; $('aiBotToken').value = ''; aiMsg('Токен Twitch будет удалён при сохранении.'); });
+
+$('saveAiBtn').addEventListener('click', async () => {
+    aiMsg('Сохраняю…');
+    try {
+        const data = await aiPost('/api/ai/config', { config: collectAiConfig() });
+        aiClearApiKey = false; aiClearBotToken = false;
+        applyAiConfig(data.config);
+        renderAiStatus({ bot: (await (await fetch('/api/ai/status')).json()).bot, configured: data.configured });
+        aiMsg('Настройки ИИ сохранены ✅ (ключи не показываются обратно)');
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('testAiBtn').addEventListener('click', async () => {
+    aiMsg('Проверяю связь с ИИ (это тратит немного вашего API-бюджета)…');
+    try {
+        const data = await aiPost('/api/ai/test', { config: collectAiConfig() });
+        aiMsg(`ИИ ответил: «${escapeHtml(data.reply)}» ✅`);
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('previewAiBtn').addEventListener('click', async () => {
+    aiMsg('Генерирую превью…');
+    try {
+        const data = await aiPost('/api/ai/preview', { config: collectAiConfig(), type: 'comment' });
+        $('aiPreviewOut').innerHTML = data.text
+            ? `<div class="idea">👁 Превью (в чат НЕ отправлено):<br><b>${escapeHtml(data.text)}</b></div>`
+            : `<div class="idea">⚠️ ${escapeHtml(data.note || 'Пустой ответ модели')}</div>`;
+        aiMsg('Превью готово ✅');
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('validateTwitchBtn').addEventListener('click', async () => {
+    aiMsg('Проверяю токен Twitch…');
+    try {
+        const data = await aiPost('/api/ai/validate-twitch', { config: collectAiConfig() });
+        aiMsg(`Токен валиден ✅ Бот-аккаунт: ${escapeHtml(data.login)}, права: ${escapeHtml((data.scopes || []).join(', ') || '—')}`);
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('oauthBtn').addEventListener('click', async () => {
+    aiMsg('Запрашиваю OAuth-ссылку Twitch…');
+    try {
+        const data = await (await fetch('/api/ai/oauth/start')).json();
+        if (!data.url) throw new Error(data.error || 'Не удалось получить ссылку');
+        aiMsg(`Redirect URI для приложения Twitch: ${escapeHtml(data.redirectUri)} — открою авторизацию в новой вкладке, войдите аккаунтом БОТА.`);
+        window.open(data.url, '_blank', 'width=640,height=720');
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('startAiBtn').addEventListener('click', async () => {
+    aiMsg('Запускаю бота в чат…');
+    try {
+        const data = await aiPost('/api/ai/start', { config: collectAiConfig() });
+        aiMsg('Бот запускается — следите за логом ниже и своим чатом Twitch 👀');
+        renderAiStatus({ bot: data.bot, configured: data.configured });
+        pollAiLogs();
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('stopAiBtn').addEventListener('click', async () => {
+    try { const data = await aiPost('/api/ai/stop', {}); renderAiStatus({ bot: data.bot }); aiMsg('Бот остановлен ⏹'); }
+    catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+$('summarizeAiBtn').addEventListener('click', async () => {
+    aiMsg('Собираю сводку чата…');
+    try {
+        const data = await aiPost('/api/ai/summarize', { config: collectAiConfig(), send: true });
+        $('aiPreviewOut').innerHTML = data.text
+            ? `<div class="idea">${data.sent ? '📣 Отправлено в чат:' : '👁 Превью (бот не запущен, в чат не отправлено):'}<br><b>${escapeHtml(data.text)}</b></div>` : '';
+        aiMsg(data.sent ? 'Сводка отправлена в чат ✅' : 'Сводка готова (превью) — запустите бота, чтобы отправлять в чат.');
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+});
+
+async function addTranscript() {
+    const text = $('transcriptInput').value.trim();
+    if (!text) return;
+    try {
+        await aiPost('/api/ai/transcript', { text });
+        $('transcriptInput').value = '';
+        aiMsg('Реплика добавлена в «глаза» бота ✅');
+    } catch (e) { aiMsg(escapeHtml(e.message), true); }
+}
+$('addTranscriptBtn').addEventListener('click', addTranscript);
+$('transcriptInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') addTranscript(); });
+
+// Канал из блока 1 подтягивается в ИИ-настройки, если поле пустое
+const _origRenderChannel = renderChannel;
+renderChannel = function (ch) {
+    _origRenderChannel(ch);
+    if (ch?.login && !$('aiChannel').value.trim()) $('aiChannel').value = ch.login;
+};
+
 // ---------------- Инициализация ----------------
 if (channel?.login) {
     $('loginInput').value = channel.login;
@@ -340,3 +553,13 @@ if (channel?.title && !$('titleInput').value) $('titleInput').value = channel.ti
 renderTitle();
 updateAnnouncement();
 drawChart();
+loadAiStatus();
+setInterval(pollAiLogs, 3000);
+pollAiLogs();
+if (new URLSearchParams(location.search).get('ai_oauth') === 'ok') {
+    aiMsg('✅ Twitch-бот подключён через OAuth! Проверьте ник бота и нажмите «Запустить ИИ в чат».');
+    history.replaceState({}, '', location.pathname + '#ai');
+} else if (new URLSearchParams(location.search).get('ai_oauth') === 'error') {
+    aiMsg('OAuth-подключение не удалось — попробуйте ещё раз или вставьте токен вручную.', true);
+    history.replaceState({}, '', location.pathname + '#ai');
+}

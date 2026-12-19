@@ -2,3 +2,4 @@ node_modules/
 database.sqlite
 .env
 twitch-growth/.env
+twitch-growth/ai-config.json

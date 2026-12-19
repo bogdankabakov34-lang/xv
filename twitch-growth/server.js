@@ -10,6 +10,9 @@
  *                                       рейдов/коллабов (Helix, если задан токен)
  *  - POST /api/announce              — рассылка "🔴 стрим начался" в собственный
  *                                       Discord-webhook / Telegram-канал стримера
+ *  - /api/ai/*                       — ИИ-ассистент в чате: конфиг своего API-ключа
+ *                                       (OpenAI-совм./Anthropic/Gemini/Ollama), OAuth
+ *                                       Twitch-бота, запуск бота, превью, сводка, транскрипт
  *
  * Чего здесь НЕТ и не будет: фейковых зрителей, ботов, прокси и накрутки.
  * Это нарушает ToS Twitch и ведёт к бану канала.
@@ -20,7 +23,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { URL } = require('url');
+const { PROVIDER_PRESETS, aiChat, validateBaseUrl } = require('./ai');
+const { AiChatBot } = require('./bot');
 
 const PORT = process.env.PORT || 3100;
 const HOST = '0.0.0.0';
@@ -227,23 +233,28 @@ async function channelViaDecapi(login) {
     };
 }
 
+/** Данные канала одним вызовом — используется и /api/channel, и ИИ-ботом как «контекст стрима». */
+async function getChannelData(login) {
+    const token = CLIENT_ID ? await getHelixToken() : null;
+    if (token) {
+        try {
+            const data = await channelViaHelix(login, token);
+            if (data) return data;
+        } catch { /* падаем дальше в decapi/demo */ }
+    }
+    try {
+        const data = await channelViaDecapi(login);
+        if (data) return data;
+    } catch { /* ниже демо */ }
+    return demoChannel(login);
+}
+
 async function handleChannel(req, res, url) {
     const login = (url.searchParams.get('login') || '').trim().replace(/^@/, '');
     if (!LOGIN_RE.test(login)) {
         return sendJson(res, 400, { error: 'Укажите корректный ник Twitch (3–25 символов: буквы, цифры, _)' });
     }
-    const token = CLIENT_ID ? await getHelixToken() : null;
-    if (token) {
-        try {
-            const data = await channelViaHelix(login, token);
-            if (data) return sendJson(res, 200, data);
-        } catch { /* падаем дальше в decapi/demo */ }
-    }
-    try {
-        const data = await channelViaDecapi(login);
-        if (data) return sendJson(res, 200, data);
-    } catch { /* ниже демо */ }
-    return sendJson(res, 200, demoChannel(login));
+    return sendJson(res, 200, await getChannelData(login));
 }
 
 async function handleCategory(req, res, url) {
@@ -362,6 +373,286 @@ async function handleAnnounce(req, res) {
     }
 }
 
+// ---------- ИИ-ассистент: конфиг, маршруты, OAuth бота ----------
+const AI_CONFIG_FILE = path.join(__dirname, 'ai-config.json');
+
+function defaultAiConfig() {
+    const provider = PROVIDER_PRESETS[process.env.AI_PROVIDER] ? process.env.AI_PROVIDER : 'openai';
+    const preset = PROVIDER_PRESETS[provider];
+    return {
+        provider,
+        baseUrl: process.env.AI_BASE_URL || preset.baseUrl,
+        model: process.env.AI_MODEL || preset.model,
+        apiKey: process.env.AI_API_KEY || process.env.OPENAI_API_KEY || '',
+        temperature: 0.7,
+        botUsername: process.env.TWITCH_BOT_USERNAME || '',
+        botToken: process.env.TWITCH_BOT_TOKEN || '',
+        channel: process.env.TWITCH_BOT_CHANNEL || '',
+        persona: '',
+        contextText: '',
+        stopWords: '',
+        allowLinks: false,
+        autoComment: true,
+        answerMentions: true,
+        welcome: false,
+        onlyWhenLive: true,
+        autoIntervalSec: 300,
+        silenceSec: 180,
+    };
+}
+
+let aiConfig = defaultAiConfig();
+(function loadAiConfigFile() {
+    try {
+        const saved = JSON.parse(fs.readFileSync(AI_CONFIG_FILE, 'utf8'));
+        // Файл (сохранённый через интерфейс) имеет приоритет над env, кроме пустых секретов
+        aiConfig = {
+            ...aiConfig, ...saved,
+            apiKey: saved.apiKey || aiConfig.apiKey,
+            botToken: saved.botToken || aiConfig.botToken,
+        };
+    } catch { /* файла пока нет — нормально */ }
+})();
+
+function saveAiConfig() {
+    try {
+        fs.writeFileSync(AI_CONFIG_FILE, JSON.stringify(aiConfig, null, 2), { mode: 0o600 });
+        try { fs.chmodSync(AI_CONFIG_FILE, 0o600); } catch {}
+    } catch (e) {
+        throw new Error(`Не удалось сохранить ai-config.json: ${e.message}`);
+    }
+}
+
+function maskSecret(v) { return v ? '••••' + String(v).slice(-4) : ''; }
+
+function publicAiConfig() {
+    const { apiKey, botToken, ...rest } = aiConfig;
+    return {
+        ...rest,
+        apiKeySet: Boolean(apiKey), apiKeyMasked: maskSecret(apiKey),
+        botTokenSet: Boolean(botToken), botTokenMasked: maskSecret(botToken),
+    };
+}
+
+const clampNum = (v, min, max, dflt) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
+};
+
+/** Слить входящий конфиг (из интерфейса) в текущий. Пустые секреты = «оставить как есть». */
+function mergeAiConfig(incoming = {}) {
+    const src = incoming || {};
+    const next = { ...aiConfig };
+    const str = (key, max) => {
+        if (typeof src[key] === 'string') next[key] = src[key].trim().slice(0, max);
+    };
+    if (typeof src.provider === 'string' && PROVIDER_PRESETS[src.provider]) next.provider = src.provider;
+    str('baseUrl', 300); str('model', 120); str('persona', 2000); str('contextText', 6000); str('stopWords', 500);
+    if (typeof src.temperature !== 'undefined') next.temperature = clampNum(src.temperature, 0, 2, 0.7);
+    if (typeof src.autoIntervalSec !== 'undefined') next.autoIntervalSec = Math.round(clampNum(src.autoIntervalSec, 60, 1800, 300));
+    if (typeof src.silenceSec !== 'undefined') next.silenceSec = Math.round(clampNum(src.silenceSec, 30, 1800, 180));
+    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive']) {
+        if (typeof src[k] === 'boolean') next[k] = src[k];
+    }
+    // Бот и канал — логины Twitch
+    if (typeof src.botUsername === 'string') {
+        const v = src.botUsername.trim().toLowerCase().replace(/^@/, '');
+        if (v && !/^[a-z0-9_]{3,25}$/.test(v)) throw new Error('Ник бота: 3–25 символов, только латиница/цифры/_');
+        next.botUsername = v;
+    }
+    if (typeof src.channel === 'string') {
+        const v = src.channel.trim().toLowerCase().replace(/^[@#]/, '');
+        if (v && !/^[a-z0-9_]{3,25}$/.test(v)) throw new Error('Канал: 3–25 символов, только латиница/цифры/_');
+        next.channel = v;
+    }
+    // Секреты: пустая строка не затирает сохранённые; явный clear* — затирает
+    if (src.clearApiKey === true) next.apiKey = '';
+    else if (typeof src.apiKey === 'string' && src.apiKey.trim()) next.apiKey = src.apiKey.trim();
+    if (src.clearBotToken === true) next.botToken = '';
+    else if (typeof src.botToken === 'string' && src.botToken.trim()) next.botToken = src.botToken.trim().replace(/^oauth:/i, 'oauth:');
+    if (next.baseUrl) validateBaseUrl(next.baseUrl); // https, http — только localhost
+    return next;
+}
+
+const aiLogs = [];
+function aiLog(level, message) {
+    const entry = { ts: new Date().toISOString(), level, message: String(message).slice(0, 600) };
+    aiLogs.push(entry);
+    if (aiLogs.length > 200) aiLogs.shift();
+    console.log(`[AI:${level}] ${message}`);
+}
+
+const aiBot = new AiChatBot({
+    getConfig: () => aiConfig,
+    getChannel: (login) => getChannelData(login),
+    log: aiLog,
+});
+
+function aiConfiguredInfo() {
+    const preset = PROVIDER_PRESETS[aiConfig.provider] || PROVIDER_PRESETS.openai;
+    const aiReady = Boolean(aiConfig.model) && (!preset.keyRequired || Boolean(aiConfig.apiKey) || /localhost|127\.0\.0\.1/.test(aiConfig.baseUrl || ''));
+    return {
+        aiReady,
+        provider: aiConfig.provider,
+        model: aiConfig.model,
+        twitchBotReady: Boolean(aiConfig.botUsername && aiConfig.botToken),
+        helixConfigured: Boolean(CLIENT_ID && CLIENT_SECRET),
+    };
+}
+
+async function readAiBody(req, res) {
+    try { return await readBody(req); }
+    catch (e) { sendJson(res, 400, { error: e.message }); return null; }
+}
+
+async function handleAiConfigPost(req, res) {
+    const body = await readAiBody(req, res); if (!body) return;
+    try {
+        aiConfig = mergeAiConfig(body.config || body);
+        saveAiConfig();
+        aiLog('info', `Настройки ИИ сохранены (провайдер ${aiConfig.provider}, модель ${aiConfig.model})`);
+        return sendJson(res, 200, { ok: true, config: publicAiConfig(), configured: aiConfiguredInfo() });
+    } catch (e) { return sendJson(res, 400, { error: e.message }); }
+}
+
+async function handleAiTest(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    let cfg;
+    try { cfg = mergeAiConfig(body.config || {}); }
+    catch (e) { return sendJson(res, 400, { error: e.message }); }
+    try {
+        const reply = await aiChat(cfg, [
+            { role: 'system', content: 'Ты ИИ-ассистент Twitch-канала. Отвечай одной короткой фразой на русском.' },
+            { role: 'user', content: 'Связь работает? Ответь: да, я на связи, и укажи свою модель, если знаешь.' },
+        ]);
+        return sendJson(res, 200, { ok: true, reply: String(reply).slice(0, 600), provider: cfg.provider, model: cfg.model });
+    } catch (e) {
+        return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` });
+    }
+}
+
+async function handleAiPreview(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        const cfg = mergeAiConfig(body.config || {});
+        const text = await aiBot.preview(cfg, {
+            type: ['answer', 'summary', 'welcome'].includes(body.type) ? body.type : 'comment',
+            user: String(body.user || 'зритель').slice(0, 40),
+            question: String(body.question || 'Когда следующий стрим?').slice(0, 500),
+        });
+        if (!text) return sendJson(res, 200, { ok: true, text: null, note: 'Модель вернула пустой текст или он попал под стоп-слова — в чат такое не уйдёт.' });
+        return sendJson(res, 200, { ok: true, text, sent: false });
+    } catch (e) { return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` }); }
+}
+
+async function handleAiStart(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        if (body.config) { aiConfig = mergeAiConfig(body.config); saveAiConfig(); }
+        if (!aiConfig.channel && aiBot.channelLogin) aiConfig.channel = aiBot.channelLogin;
+        await aiBot.start();
+        return sendJson(res, 200, { ok: true, bot: aiBot.status, configured: aiConfiguredInfo() });
+    } catch (e) { return sendJson(res, 400, { error: e.message }); }
+}
+
+function handleAiStop(req, res) {
+    aiBot.stop();
+    return sendJson(res, 200, { ok: true, bot: aiBot.status });
+}
+
+async function handleAiSummarize(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        const cfg = mergeAiConfig(body.config || {});
+        const send = body.send === true && aiBot.status.state === 'running';
+        let text;
+        if (send) text = await aiBot.aiSay(cfg, { type: 'summary' }, 'сводка чата по кнопке');
+        else text = await aiBot.preview(cfg, { type: 'summary' });
+        return sendJson(res, 200, { ok: true, text, sent: send });
+    } catch (e) { return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` }); }
+}
+
+async function handleAiValidateTwitch(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    let cfg;
+    try { cfg = mergeAiConfig(body.config || {}); }
+    catch (e) { return sendJson(res, 400, { error: e.message }); }
+    const token = String(cfg.botToken || '').trim().replace(/^oauth:/i, '');
+    if (!token) return sendJson(res, 400, { error: 'Сначала укажите OAuth-токен бота или подключите бота через OAuth-кнопку' });
+    try {
+        const r = await fetch('https://id.twitch.tv/oauth2/validate', {
+            headers: { Authorization: `OAuth ${token}` },
+            signal: AbortSignal.timeout(10000),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) return sendJson(res, 400, { error: `Токен недействителен (${r.status}): ${data.message || 'проверьте токен и scope chat:read/chat:edit'}` });
+        return sendJson(res, 200, { ok: true, login: data.login, scopes: data.scopes || [], expiresInSec: data.expires_in ?? null });
+    } catch (e) { return sendJson(res, 502, { error: `Не удалось проверить токен: ${e.message}` }); }
+}
+
+// --- OAuth-подключение Twitch-бота (нужен TWITCH_CLIENT_ID/SECRET в .env) ---
+const oauthStates = new Map();
+function handleAiOAuthStart(req, res, url) {
+    if (!CLIENT_ID || !CLIENT_SECRET) {
+        return sendJson(res, 400, { error: 'OAuth требует TWITCH_CLIENT_ID и TWITCH_CLIENT_SECRET в twitch-growth/.env (см. README, раздел про ИИ). Либо вставьте токен бота вручную.' });
+    }
+    const host = req.headers.host || `localhost:${PORT}`;
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    const redirectUri = `${proto}://${host}/api/ai/oauth/callback`;
+    const state = crypto.randomBytes(18).toString('hex');
+    oauthStates.set(state, { redirectUri, expires: Date.now() + 10 * 60 * 1000 });
+    for (const [k, v] of oauthStates) if (v.expires < Date.now()) oauthStates.delete(k);
+    const u = new URL('https://id.twitch.tv/oauth2/authorize');
+    u.searchParams.set('client_id', CLIENT_ID);
+    u.searchParams.set('redirect_uri', redirectUri);
+    u.searchParams.set('response_type', 'code');
+    u.searchParams.set('scope', 'chat:read chat:edit');
+    u.searchParams.set('state', state);
+    u.searchParams.set('force_verify', 'true');
+    return sendJson(res, 200, { url: u.toString(), redirectUri });
+}
+
+async function handleAiOAuthCallback(req, res, url) {
+    const fail = (msg) => {
+        aiLog('error', `OAuth бота: ${msg}`);
+        res.writeHead(302, { Location: `/?ai_oauth=error#ai` });
+        res.end();
+    };
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
+    if (url.searchParams.get('error')) return fail(String(url.searchParams.get('error')));
+    const saved = state && oauthStates.get(state);
+    if (!code || !saved || saved.expires < Date.now()) return fail('state/code недействителен или истёк — начните подключение заново');
+    oauthStates.delete(state);
+    try {
+        const r = await fetch('https://id.twitch.tv/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                client_id: CLIENT_ID, client_secret: CLIENT_SECRET,
+                code, grant_type: 'authorization_code', redirect_uri: saved.redirectUri,
+            }),
+            signal: AbortSignal.timeout(15000),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.access_token) return fail(`обмен кода на токен не удался (${r.status})`);
+        aiConfig = mergeAiConfig({ botToken: data.access_token });
+        // Узнаём логин бота, чтобы подставить botUsername автоматически
+        try {
+            const v = await fetch('https://id.twitch.tv/oauth2/validate', {
+                headers: { Authorization: `OAuth ${data.access_token}` },
+                signal: AbortSignal.timeout(10000),
+            });
+            const vd = await v.json().catch(() => ({}));
+            if (vd.login) aiConfig = mergeAiConfig({ botUsername: vd.login });
+        } catch {}
+        saveAiConfig();
+        aiLog('ok', `Twitch-бот подключён через OAuth (аккаунт: ${aiConfig.botUsername || 'неизвестен'})`);
+        res.writeHead(302, { Location: '/?ai_oauth=ok#ai' });
+        res.end();
+    } catch (e) { return fail(e.message); }
+}
+
 // ---------- статика ----------
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -391,11 +682,31 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     try {
         if (req.method === 'GET' && url.pathname === '/api/health') {
-            return sendJson(res, 200, { ok: true, helixConfigured: Boolean(CLIENT_ID), time: new Date().toISOString() });
+            return sendJson(res, 200, { ok: true, helixConfigured: Boolean(CLIENT_ID), ai: aiConfiguredInfo(), bot: aiBot.status.state, time: new Date().toISOString() });
         }
         if (req.method === 'GET' && url.pathname === '/api/channel') return handleChannel(req, res, url);
         if (req.method === 'GET' && url.pathname === '/api/category') return handleCategory(req, res, url);
         if (req.method === 'POST' && url.pathname === '/api/announce') return handleAnnounce(req, res);
+        // ИИ-ассистент
+        if (req.method === 'GET' && url.pathname === '/api/ai/status') {
+            return sendJson(res, 200, { bot: aiBot.status, config: publicAiConfig(), configured: aiConfiguredInfo(), providers: Object.fromEntries(Object.entries(PROVIDER_PRESETS).map(([k, v]) => [k, { label: v.label, baseUrl: v.baseUrl, model: v.model, keyRequired: v.keyRequired, keyHint: v.keyHint }])) });
+        }
+        if (req.method === 'GET' && url.pathname === '/api/ai/config') return sendJson(res, 200, { config: publicAiConfig(), configured: aiConfiguredInfo() });
+        if (req.method === 'POST' && url.pathname === '/api/ai/config') return handleAiConfigPost(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/test') return handleAiTest(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/preview') return handleAiPreview(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/start') return handleAiStart(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/stop') return handleAiStop(req, res);
+        if (req.method === 'GET' && url.pathname === '/api/ai/logs') return sendJson(res, 200, { logs: aiLogs.slice(-100), bot: aiBot.status });
+        if (req.method === 'POST' && url.pathname === '/api/ai/transcript') {
+            const body = (await readBody(req).catch(() => ({}))) || {};
+            aiBot.addTranscript(String(body.text || ''));
+            return sendJson(res, 200, { ok: true, transcriptLines: aiBot.transcript.length });
+        }
+        if (req.method === 'POST' && url.pathname === '/api/ai/summarize') return handleAiSummarize(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/validate-twitch') return handleAiValidateTwitch(req, res);
+        if (req.method === 'GET' && url.pathname === '/api/ai/oauth/start') return handleAiOAuthStart(req, res, url);
+        if (req.method === 'GET' && url.pathname === '/api/ai/oauth/callback') return handleAiOAuthCallback(req, res, url);
         if (req.method === 'GET') return serveStatic(req, res, url.pathname);
         res.writeHead(405); res.end('Method Not Allowed');
     } catch (e) {
@@ -412,4 +723,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { server, demoChannel, buildAnnouncement };
+module.exports = { server, demoChannel, buildAnnouncement, getChannelData, aiBot };

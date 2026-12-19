@@ -126,6 +126,126 @@
     <div id="ideaOut" class="empty">Идеи подставляются под вашу игру из шапки канала. Рейды — главный бесплатный источник новых зрителей: стримите у каналов вашего размера в той же категории и рейдьте друг друга после эфира.</div>
   </section>
 
+  <!-- 8. ИИ-АССИСТЕНТ -->
+  <section class="card" id="ai">
+    <h2>8. 🤖 ИИ-ассистент в чате <span id="aiBotState" class="badge">выключен</span></h2>
+    <p class="hint">Подключите свой ИИ (ключ хранится на вашем ПК в <code>twitch-growth/ai-config.json</code>, в git он не попадает) и отдельного Twitch-бота.
+    Бот «смотрит» стрим по контексту: название, игра, последние сообщения чата и реплики стримера — сверху вниз это честный ассистент, а не фейковый зритель:
+    имя бота открыто (например, <code>вашник_ai</code>), при старте он представляется ИИ, сообщения ограничены по частоте.
+    ⚠️ Запускайте программу локально на своём ПК и не публикуйте сервер с ключами в интернет.</p>
+
+    <div id="aiStatus" class="hint" style="margin:8px 0">Загружаю настройки ИИ…</div>
+
+    <h3>ИИ-провайдер (ваш API-ключ)</h3>
+    <div class="grid2">
+      <label>Провайдер
+        <select id="aiProvider">
+          <option value="openai">OpenAI-совместимый (OpenAI / DeepSeek / OpenRouter / Groq…)</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="ollama">Локальная модель (Ollama / LM Studio, без ключа)</option>
+        </select>
+      </label>
+      <label>Модель
+        <input id="aiModel" placeholder="gpt-4o-mini">
+      </label>
+      <label>Base URL API
+        <input id="aiBaseUrl" placeholder="https://api.openai.com/v1">
+      </label>
+      <label>API-ключ <span class="hint">(пустое поле = оставить сохранённый)</span>
+        <input id="aiApiKey" type="password" autocomplete="off" placeholder="">
+      </label>
+    </div>
+    <div class="row">
+      <label style="flex:1">Креативность (temperature): <span id="aiTempVal">0.7</span>
+        <input id="aiTemperature" type="range" min="0" max="1.5" step="0.1" value="0.7">
+      </label>
+      <button type="button" id="clearAiKey">Удалить ключ при сохранении</button>
+    </div>
+
+    <h3>Twitch-бот (отдельный аккаунт стримера)</h3>
+    <div class="grid2">
+      <label>Канал (ваш ник)
+        <input id="aiChannel" placeholder="ваш_ник">
+      </label>
+      <label>Ник бота (отдельный аккаунт)
+        <input id="aiBotUsername" placeholder="ваш_ник_ai">
+      </label>
+      <label>OAuth-токен бота (scope: chat:read, chat:edit)
+        <input id="aiBotToken" type="password" autocomplete="off" placeholder="oauth:… или пусто, если подключён через OAuth">
+      </label>
+      <label>Стоп-слова через запятую (ИИ не отправит сообщение с ними)
+        <input id="aiStopWords" placeholder="напр. спам, реклама">
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" id="oauthBtn" class="primary">🔐 Подключить бота через OAuth Twitch</button>
+      <button type="button" id="validateTwitchBtn">Проверить токен Twitch</button>
+      <button type="button" id="clearBotToken">Удалить токен при сохранении</button>
+    </div>
+    <p class="hint">Для OAuth: в приложении на dev.twitch.tv добавьте Redirect URI <code>http://localhost:3100/api/ai/oauth/callback</code> и задайте Client ID/Secret в <code>twitch-growth/.env</code> — потом токен вставлять вручную не нужно, кнопка выше всё сделает (войдите в браузере именно аккаунтом бота).</p>
+
+    <h3>Личность и знания бота</h3>
+    <label>Роль / характер (необязательно)
+      <input id="aiPersona" placeholder="Напр.: весёлый помощник, общаешься коротко и тепло, иногда шутишь про игру">
+    </label>
+    <label style="margin-top:8px">Контекст канала: правила, расписание, Discord, ответы на частые вопросы
+      <textarea id="aiContext" rows="3" placeholder="Напр.: Стримы по будням в 19:00 МСК. Discord: ссылка в описании. Вопросы про модерацию — к стримеру лично."></textarea>
+    </label>
+
+    <h3>Что боту разрешено</h3>
+    <div class="toggles">
+      <label class="check"><input type="checkbox" id="aiAutoComment" checked> Автокомментарии по ходу стрима (когда чат молчит / по расписанию)</label>
+      <label class="check"><input type="checkbox" id="aiAnswer" checked> Отвечать, когда к нему обращаются (<code>@ник_бота вопрос</code> или <code>!ai вопрос</code>)</label>
+      <label class="check"><input type="checkbox" id="aiWelcome"> Приветствовать новых зрителей (один раз, с лимитом)</label>
+      <label class="check"><input type="checkbox" id="aiOnlyLive" checked> Автокомментарии и приветствия — только когда канал в эфире</label>
+      <label class="check"><input type="checkbox" id="aiAllowLinks"> Разрешить ссылки в сообщениях ИИ (по умолчанию вырезаются)</label>
+    </div>
+    <div class="grid2">
+      <label>Интервал автокомментариев, сек (60–1800)
+        <input id="aiInterval" type="number" min="60" max="1800" step="30" value="300">
+      </label>
+      <label>Тишина в чате для комментария, сек (30–1800)
+        <input id="aiSilence" type="number" min="30" max="1800" step="30" value="180">
+      </label>
+    </div>
+
+    <div class="row">
+      <button type="button" id="saveAiBtn">💾 Сохранить настройки</button>
+      <button type="button" id="testAiBtn">🔌 Проверить ИИ-связь</button>
+      <button type="button" id="previewAiBtn">👁 Превью комментария (не отправлять)</button>
+      <span id="aiMsg"></span>
+    </div>
+
+    <h3>Управление ботом</h3>
+    <div class="row">
+      <button type="button" id="startAiBtn" class="primary">▶️ Запустить ИИ в чат</button>
+      <button type="button" id="stopAiBtn">⏹ Остановить</button>
+      <button type="button" id="summarizeAiBtn">📝 Сводка чата сейчас</button>
+    </div>
+    <div id="aiPreviewOut"></div>
+
+    <div class="row" style="margin-top:10px">
+      <input id="transcriptInput" placeholder="Что сейчас говорит стример (видят глаза бота) — и нажмите Enter/кнопку" style="flex:1">
+      <button type="button" id="addTranscriptBtn">Добавить реплику стримера</button>
+    </div>
+    <p class="hint">Транскрипт можно кормить и автоматически: программы распознавания речи (Whisper и т.п.) шлют POST <code>/api/ai/transcript</code> с <code>{"text": "..."}</code> — бот будет комментировать и то, что стример говорит вслух.</p>
+
+    <details class="sendBox">
+      <summary>Как подключить по шагам</summary>
+      <ol class="planList">
+        <li>Создайте отдельный Twitch-аккаунт бота, например <code>вашник_ai</code> (почта любая, не используйте основной).</li>
+        <li>Получите API-ключ ИИ у провайдера (OpenAI / DeepSeek / OpenRouter / Anthropic / Google AI Studio) или поставьте локальную модель Ollama — ключ тогда не нужен.</li>
+        <li>Получите OAuth-токен бота: кнопкой выше (нужны Client ID/Secret вашего Twitch-приложения) или вставьте токен вручную с правами <code>chat:read</code> и <code>chat:edit</code> (токены даёт ваш OAuth-флоу/приложение; никогда не публикуйте его).</li>
+        <li>Заполните поля, нажмите «Сохранить», «Проверить ИИ-связь» и «Превью комментария» — убедитесь, что тексты нравятся.</li>
+        <li>Нажмите «Запустить ИИ в чат» и напишите боту в своём чате <code>@вашник_ai привет</code> — он ответит как ИИ-ассистент. Остановка — кнопкой «Остановить» в любой момент.</li>
+      </ol>
+    </details>
+
+    <h3>Лог бота</h3>
+    <pre id="aiLogs" class="logbox">Логов пока нет.</pre>
+  </section>
+
 </main>
 <footer class="foot">Twitch Growth · данные: Twitch Helix API / decapi.me · не является продуктом Twitch, язык интерфейса — русский</footer>
 <script src="/app.js"></script>

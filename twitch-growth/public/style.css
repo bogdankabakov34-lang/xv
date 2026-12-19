@@ -77,3 +77,15 @@ a { color: #bf94ff; }
 .foot { text-align: center; color: var(--muted); padding: 20px; font-size: .85rem; }
 .idea { background: var(--card2); border: 1px solid var(--border); border-left: 4px solid var(--purple); border-radius: 10px; padding: 12px 14px; margin: 10px 0; line-height: 1.55; }
 .smallCh { display: inline-block; background: var(--card2); border: 1px solid var(--border); border-radius: 20px; padding: 5px 12px; margin: 3px; font-size: .88rem; }
+
+/* ИИ-ассистент */
+select { background: var(--card2); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: .98rem; width: 100%; }
+select:focus { outline: 2px solid var(--purple); }
+.toggles { display: flex; flex-direction: column; gap: 7px; margin: 8px 0 12px; }
+.toggles code { color: #bf94ff; }
+.logbox { background: #0a0a0c; border: 1px solid var(--border); border-radius: 12px; padding: 12px; height: 190px; overflow: auto; font-size: .8rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+.st-running { background: var(--green) !important; }
+.st-starting { background: var(--amber) !important; color: #201500 !important; }
+.st-error { background: var(--red) !important; }
+.st-stopped { background: #3a3a42 !important; }
+input[type="range"] { padding: 0; accent-color: var(--purple); }
