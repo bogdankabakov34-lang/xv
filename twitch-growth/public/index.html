@@ -49,6 +49,7 @@
         <select id="ocMode">
           <option value="ai" selected>🤖 С ИИ (комментарии, зрение, ответы)</option>
           <option value="noai">🚫 Без ИИ — по шаблонам, ключ не нужен</option>
+          <option value="empty">👻 Пустой — просто быть в чате, без сообщений</option>
         </select>
       </label>
     </div>
@@ -236,6 +237,7 @@
     <h3>Что боту разрешено</h3>
     <div class="toggles">
       <label class="check"><input type="checkbox" id="aiEnabledMain" checked> 🤖 ИИ включён (выключить — бот будет работать по шаблонам без API-ключа)</label>
+      <label class="check"><input type="checkbox" id="aiEmptyMain"> 👻 Пустой бот — просто присутствует в чате и ничего не пишет (нужен только токен)</label>
       <label class="check"><input type="checkbox" id="aiAutoComment" checked> Автокомментарии по ходу стрима (когда чат молчит / по расписанию)</label>
       <label class="check"><input type="checkbox" id="aiAnswer" checked> Отвечать, когда к нему обращаются (<code>@ник_бота вопрос</code> или <code>!ai вопрос</code>)</label>
       <label class="check"><input type="checkbox" id="aiWelcome"> Приветствовать новых зрителей (один раз, с лимитом)</label>

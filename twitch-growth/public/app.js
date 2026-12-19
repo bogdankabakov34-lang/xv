@@ -357,6 +357,7 @@ function collectAiConfig() {
         stopWords: $('aiStopWords').value,
         allowLinks: $('aiAllowLinks').checked,
         aiEnabled: $('aiEnabledMain')?.checked !== false,
+        emptyMode: $('aiEmptyMain')?.checked === true,
         autoComment: $('aiAutoComment').checked,
         answerMentions: $('aiAnswer').checked,
         welcome: $('aiWelcome').checked,
@@ -390,6 +391,7 @@ function applyAiConfig(cfg) {
     $('aiStopWords').value = cfg.stopWords || '';
     $('aiAllowLinks').checked = Boolean(cfg.allowLinks);
     $('aiEnabledMain').checked = cfg.aiEnabled !== false;
+    $('aiEmptyMain').checked = cfg.emptyMode === true;
     $('aiAutoComment').checked = cfg.autoComment !== false;
     $('aiAnswer').checked = cfg.answerMentions !== false;
     $('aiWelcome').checked = Boolean(cfg.welcome);
@@ -414,7 +416,7 @@ function renderAiStatus(data) {
     $('startAiBtn').disabled = bot.state === 'running' || bot.state === 'starting';
     $('stopAiBtn').disabled = bot.state === 'stopped';
     $('aiStatus').innerHTML =
-        `ИИ: <b>${conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
+        `ИИ: <b>${conf.emptyMode ? '👻 пустой бот — молча в чате' : conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
         `Twitch-бот: <b>${conf.twitchBotReady ? '✅ готов' : '⚠️ нет токена/ника'}</b> · ` +
         `Helix (для OAuth): <b>${data.configured?.helixConfigured || conf.helixConfigured ? '✅' : '⚠️ нет CLIENT_ID/SECRET в .env'}</b>` +
         (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}` : '') +
@@ -614,6 +616,7 @@ function slotCardHtml(s) {
         ${chk('autoComment', s.autoComment !== false)} Автокомментарии</label>
         ${chk('answerMentions', s.answerMentions !== false)} Отвечать на обращения к нему</label>
         ${chk('aiEnabled', s.aiEnabled !== false)} 🤖 ИИ включён (выкл — шаблоны без ключа)</label>
+        ${chk('emptyMode', s.emptyMode === true)} 👻 Пустой бот — просто есть в чате, ничего не пишет</label>
         ${chk('welcome', s.welcome)} Приветствовать новых (от команды — только один раз)</label>
         ${chk('visionEnabled', s.visionEnabled)} 👁 Зрение: комментировать кадры</label>
         ${chk('onlyWhenLive', s.onlyWhenLive !== false)} Только когда канал в эфире</label>
@@ -643,6 +646,7 @@ function collectSlot(card) {
         answerMentions: f('answerMentions')?.checked || false,
         welcome: f('welcome')?.checked || false,
         aiEnabled: f('aiEnabled')?.checked !== false,
+        emptyMode: f('emptyMode')?.checked === true,
         visionEnabled: f('visionEnabled')?.checked || false,
         onlyWhenLive: f('onlyWhenLive')?.checked !== false,
     };
@@ -772,6 +776,7 @@ $('slotsContainer').addEventListener('change', (e) => {
             card.querySelector('[data-f="persona"]').value = preset.persona;
             card.querySelector('[data-f="autoComment"]').checked = preset.autoComment;
             card.querySelector('[data-f="answerMentions"]').checked = preset.answerMentions;
+            const emptyChk = card.querySelector('[data-f="emptyMode"]'); if (emptyChk) emptyChk.checked = false; // пресет — говорящий бот
             card.querySelector('[data-f="welcome"]').checked = preset.welcome;
             card.querySelector('[data-f="visionEnabled"]').checked = preset.visionEnabled;
         }
@@ -1009,14 +1014,15 @@ $('ocStartBtn').addEventListener('click', async () => {
             config: {
                 ...mainCfg,
                 channel: login,
-                autoComment: true,
-                answerMentions: true,
-                aiEnabled: $('ocMode').value !== 'noai',
-                visionEnabled: $('ocMode').value !== 'noai',
+                autoComment: $('ocMode').value !== 'empty',
+                answerMentions: $('ocMode').value !== 'empty',
+                aiEnabled: $('ocMode').value === 'ai',
+                emptyMode: $('ocMode').value === 'empty',
+                visionEnabled: $('ocMode').value === 'ai',
                 visionIntervalSec: 120,
                 onlyWhenLive: true,
             },
-            global: { ...collectTeamPayload().global, visionEnabled: $('ocMode').value !== 'noai', hearAutoReact: true },
+            global: { ...collectTeamPayload().global, visionEnabled: $('ocMode').value === 'ai', hearAutoReact: $('ocMode').value !== 'empty' },
         };
         const data = await aiPost('/api/ai/oneclick', payload);
         loadAiStatus();
@@ -1025,7 +1031,7 @@ $('ocStartBtn').addEventListener('click', async () => {
         const failed = (data.results || []).filter((r) => !r.ok && !r.skipped);
         await hearingPromise;
         const hearText = hearRecorder ? '🎧 слух включён' : `слух не включился (${hearingError ? escapeHtml(hearingError.message) : 'нет разрешения'}) — включите его кнопкой в блоке 9`;
-        ocMsg(`Ботов запущено: ${launched.length}${failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error)}`).join('; ')}` : ''} · ${$('ocMode').value === 'noai' ? '👁 зрение выкл. (нужен ИИ)' : '👁 зрение включено'} · ${hearText}`,
+        ocMsg(`Ботов запущено: ${launched.length}${failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error)}`).join('; ')}` : ''} · ${$('ocMode').value === 'empty' ? '👻 пустые боты молча в чате' : $('ocMode').value === 'noai' ? '👁 зрение выкл. (нужен ИИ)' : '👁 зрение включено'} · ${hearText}`,
             launched.length === 0);
         $('ocStatus').innerHTML = `⚡ Работают боты: <b>${launched.map((r) => escapeHtml(r.label)).join(', ') || '—'}</b> · ` +
             `кадр: ${data.frame ? `${escapeHtml(data.frame.source || 'кадр')} — боты видят стрим 👁` : 'возьмётся сам с Twitch, когда канал в эфире'} · ${hearText}.` +

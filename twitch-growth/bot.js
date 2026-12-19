@@ -133,6 +133,7 @@ class AiChatBot {
             chatMessagesSeen: this.chat.length,
             lastError: this.lastError || '',
             label: this.label || undefined,
+            emptyMode: this.isEmptyMode(),
             frame: this.shared?.frame
                 ? { source: this.shared.frame.source || 'кадр', ts: this.shared.frame.ts || null }
                 : this.frame ? { source: this.frame.source || 'кадр', ts: this.frame.ts || null } : null,
@@ -189,6 +190,15 @@ class AiChatBot {
         };
     }
 
+    /** Пустой бот: подключён и просто присутствует в чате — сообщений не отправляет никогда. */
+    isEmptyMode(cfg) {
+        try {
+            return Boolean((cfg && cfg.emptyMode) || (this.getConfig && this.getConfig().emptyMode));
+        } catch {
+            return Boolean(cfg && cfg.emptyMode);
+        }
+    }
+
     async start() {
         const cfg = this.getConfig();
         const botUsername = String(cfg.botUsername || '').trim().toLowerCase();
@@ -200,6 +210,9 @@ class AiChatBot {
         if (botUsername === channelLogin) throw new Error('Бот не может быть самим каналом: заведите отдельный аккаунт, например канал_ai');
         if (!/bot|ai|_ai|helper|ассист/i.test(botUsername)) {
             this.log('warn', `Ник бота «${botUsername}» не содержит bot/ai — зрители должны понимать, что это ИИ. Рекомендуем ник вида ${channelLogin}_ai`);
+        }
+        if (this.isEmptyMode(cfg)) {
+            this.log('info', `Пустой бот ${botUsername} 👻: просто присутствую в чате #${channelLogin} и ничего не пишу — нужен только этот токен, ключ ИИ не требуется`);
         }
         if (this.state === 'running' || this.state === 'starting') throw new Error('Бот уже запущен');
         this.shouldRun = true;
@@ -278,6 +291,7 @@ class AiChatBot {
             try {
                 const freshCfg = this.getConfig();
                 await this.refreshChannelInfo();
+                if (freshCfg.emptyMode) return; // пустой бот: ни зрения, ни автокомментариев — просто есть в чате
                 // 👁 Зрение: раз в visionIntervalSec берём кадр (свежий загруженный
                 // или с Twitch) и комментируем, только если картинка изменилась.
                 const globalCfg = this.shared?.getGlobal ? this.shared.getGlobal() : {};
@@ -334,10 +348,13 @@ class AiChatBot {
                 this.state = 'running';
                 this.startedAt = new Date().toISOString();
                 this.reconnectAttempts = 0;
-                this.log('ok', `Бот ${this.botUsername} в чате #${this.channelLogin} ✅`);
+                const emptyBot = this.isEmptyMode(cfg);
+                this.log('ok', `Бот ${this.botUsername} в чате #${this.channelLogin} ✅${emptyBot ? ' (пустой бот — просто присутствую, ничего не пишу 👻)' : ''}`);
                 // Прозрачное представление — обязательный первый шаг.
                 // У команды из нескольких ботов представление показывает только первый (не 10 одинаковых в чат).
-                if (this.shared && this.shared.introClaimed && this.shared.introClaimed !== this.botUsername) {
+                if (emptyBot) {
+                    this.log('info', 'Пустой бот: без сообщения-представления — просто присутствую в чате 👻');
+                } else if (this.shared && this.shared.introClaimed && this.shared.introClaimed !== this.botUsername) {
                     this.log('info', 'Без отдельного сообщения-представления: в чате уже представлялся другой бот команды');
                 } else {
                     if (this.shared) this.shared.introClaimed = this.botUsername;
@@ -369,6 +386,8 @@ class AiChatBot {
 
         // Сообщения других ботов команды не триггерят приветствия/ответы (защита от bot-to-bot петель)
         if (this.shared?.botUsernames?.has(user)) return;
+        // Пустой бот чат видит (для контекста), но не приветствует, не отвечает и на !aiinfo не реагирует
+        if (this.isEmptyMode(cfg)) return;
 
         const isNew = !this.seenUsers.has(user);
         if (isNew) {
@@ -434,6 +453,7 @@ class AiChatBot {
     }
 
     async _aiSayNow(cfg, task, reason = '') {
+        if (this.isEmptyMode(cfg)) return null; // пустой бот молчит всегда 👻
         if (this.shared && !task.force) {
             const globalCfg = this.shared.getGlobal ? this.shared.getGlobal() : {};
             const globalIntervalMs = Math.max(15, +globalCfg.intervalSec || 45) * 1000;
@@ -467,6 +487,7 @@ class AiChatBot {
 
     /** Превью без отправки (для кнопки «проверить ИИ» в интерфейсе). */
     async preview(cfg, task) {
+        if (this.isEmptyMode(cfg)) return null; // пустой бот ничего не генерирует
         if (!this.channelLogin && cfg.channel) { this.channelLogin = String(cfg.channel).toLowerCase(); }
         await this.refreshChannelInfo(true);
         const ctx = this.buildContext(cfg);

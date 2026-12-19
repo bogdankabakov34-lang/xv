@@ -435,6 +435,7 @@ function defaultAiConfig() {
         stopWords: '',
         allowLinks: false,
         aiEnabled: true, // false = бот работает по шаблонам без ИИ и без API-ключа (noai.js)
+        emptyMode: false, // true = пустой бот: просто присутствует в чате и ничего не пишет 👻
         autoComment: true,
         answerMentions: true,
         welcome: false,
@@ -514,7 +515,7 @@ function mergeAiConfig(incoming = {}, base = aiConfig) {
     if (typeof src.autoIntervalSec !== 'undefined') next.autoIntervalSec = Math.round(clampNum(src.autoIntervalSec, 60, 1800, 300));
     if (typeof src.silenceSec !== 'undefined') next.silenceSec = Math.round(clampNum(src.silenceSec, 30, 1800, 180));
     if (typeof src.visionIntervalSec !== 'undefined') next.visionIntervalSec = Math.round(clampNum(src.visionIntervalSec, 30, 900, 120));
-    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled', 'aiEnabled']) {
+    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled', 'aiEnabled', 'emptyMode']) {
         if (typeof src[k] === 'boolean') next[k] = src[k];
     }
     // Бот и канал — логины Twitch
@@ -673,7 +674,8 @@ function runningBots() {
 }
 let hearRoundRobin = 0;
 function pickRunningBot(preferredId) {
-    const running = runningBots();
+    // Пустые боты ничего не пишут — реакции на слух и сводки отдают говорящим ботам
+    const running = runningBots().filter(({ slot }) => slot.emptyMode !== true);
     if (!running.length) return null;
     if (preferredId) {
         const found = running.find(({ slot }) => slot.id === preferredId);
@@ -750,6 +752,7 @@ function aiConfiguredInfo() {
     return {
         aiReady,
         aiEnabled: aiConfig.aiEnabled !== false,
+        emptyMode: aiConfig.emptyMode === true,
         provider: aiConfig.provider,
         model: aiConfig.model,
         twitchBotReady: Boolean(aiConfig.botUsername && aiConfig.botToken),
@@ -799,7 +802,7 @@ async function handleAiPreview(req, res) {
             user: String(body.user || 'зритель').slice(0, 40),
             question: String(body.question || 'Когда следующий стрим?').slice(0, 500),
         });
-        if (!text) return sendJson(res, 200, { ok: true, text: null, note: 'Модель вернула пустой текст или он попал под стоп-слова — в чат такое не уйдёт.' });
+        if (!text) return sendJson(res, 200, { ok: true, text: null, note: cfg.emptyMode === true ? 'Пустой бот 👻: подключён и молчит — генерировать нечего, в чат ничего не уйдёт.' : 'Модель вернула пустой текст или он попал под стоп-слова — в чат такое не уйдёт.' });
         return sendJson(res, 200, { ok: true, text, sent: false });
     } catch (e) { return sendJson(res, 502, { error: `ИИ не ответил: ${e.message}` }); }
 }
@@ -1162,24 +1165,25 @@ function ensureAutoSlots(total) {
             persona: tpl.persona,
             enabled: true,
             provider: main.provider, baseUrl: main.baseUrl, model: main.model, apiKey: main.apiKey,
-            temperature: main.temperature, aiEnabled: main.aiEnabled !== false, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
+            temperature: main.temperature, aiEnabled: main.aiEnabled !== false, emptyMode: main.emptyMode === true, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
             contextText: main.contextText, stopWords: main.stopWords,
             channel,
             botUsername: channel ? `${channel}_ai${idx + 1}`.slice(0, 25) : '',
             botToken: '',
-            autoComment: tpl.autoComment, answerMentions: true, welcome: tpl.welcome,
-            visionEnabled: tpl.visionEnabled && main.aiEnabled !== false, visionIntervalSec: 120, onlyWhenLive: true,
+            autoComment: main.emptyMode === true ? false : tpl.autoComment,
+            answerMentions: main.emptyMode !== true, welcome: main.emptyMode === true ? false : tpl.welcome,
+            visionEnabled: tpl.visionEnabled && main.aiEnabled !== false && main.emptyMode !== true, visionIntervalSec: 120, onlyWhenLive: true,
         };
         teamState.slots.push(slot);
         created.push(slot);
         aiLog('info', `Автосоздан слот «${slot.label}» (${slot.role}): настройки ИИ скопированы с главного, смотрит общий стрим. Осталось вписать его OAuth-токен в карточке блока 9.`);
     }
     if (created.length) {
-        teamState.global.visionEnabled = main.aiEnabled !== false;
-        teamState.global.hearAutoReact = true;
+        teamState.global.visionEnabled = main.aiEnabled !== false && main.emptyMode !== true;
+        teamState.global.hearAutoReact = main.emptyMode !== true;
         syncSharedBotUsernames();
         saveAiConfig();
-        if (main.aiEnabled !== false) captureFrameInBackground(main.channel);
+        if (main.aiEnabled !== false && main.emptyMode !== true) captureFrameInBackground(main.channel);
     }
     return created;
 }
@@ -1207,20 +1211,21 @@ async function handleAiOneClick(req, res) {
         }
         if (body.global) saveTeamFromBody({ global: body.global });
         aiConfig = teamState.slots[0];
-        const noAi = aiConfig.aiEnabled === false;
-        // Главный бот: сразу комментирует (и видит, если включён ИИ)
-        aiConfig.autoComment = true;
-        aiConfig.answerMentions = true;
+        const empty = aiConfig.emptyMode === true;
+        const noAi = empty || aiConfig.aiEnabled === false;
+        // Главный бот: комментирует и видит (если не пустой и включён ИИ); пустой — просто присутствует
+        aiConfig.autoComment = !empty;
+        aiConfig.answerMentions = !empty;
         aiConfig.visionEnabled = !noAi;
         aiConfig.onlyWhenLive = true;
         if (!aiConfig.visionIntervalSec) aiConfig.visionIntervalSec = 120;
         teamState.global.visionEnabled = !noAi;
-        teamState.global.hearAutoReact = true;
+        teamState.global.hearAutoReact = !empty;
         // Команда до запрошенного числа (автонастройка слотов)
         const count = Math.min(MAX_AI_SLOTS, Math.max(1, Math.round(+body.count) || 1));
         ensureAutoSlots(count);
         aiConfig = teamState.slots[0];
-        aiConfig.autoComment = true; aiConfig.answerMentions = true; aiConfig.visionEnabled = !noAi;
+        aiConfig.autoComment = !empty; aiConfig.answerMentions = !empty; aiConfig.visionEnabled = !noAi;
         syncSharedBotUsernames();
         saveAiConfig();
         // Кадр — сразу, не дожидаясь тика автозрения
@@ -1243,7 +1248,7 @@ async function handleAiOneClick(req, res) {
             }
         }
         const launched = results.filter((r) => r.ok).length;
-        aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; ${noAi ? 'режим без ИИ (шаблоны), зрение ВЫКЛ' : 'автозрение ВКЛ'}, реакции на слух ВКЛ`);
+        aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; ${empty ? 'пустые боты 👻 молча присутствуют в чате, зрение ВЫКЛ' : noAi ? 'режим без ИИ (шаблоны), зрение ВЫКЛ' : 'автозрение ВКЛ'}, ${empty ? 'слух-реакции ВЫКЛ' : 'реакции на слух ВКЛ'}`);
         return sendJson(res, 200, { ok: launched > 0, results, statuses: teamPayload().statuses, slots: teamPayload().slots, global: publicTeamGlobal(), frame: frameInfo() });
     } catch (e) {
         return sendJson(res, e.status || 400, { error: e.message });
