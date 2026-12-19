@@ -688,6 +688,25 @@ function botModeLabel(st) {
     if (st.mode === 'templates') return '🚫 без ИИ — шаблоны';
     return '🤖 с ИИ';
 }
+/** Панель «под трансляцией» (блок 1): наши боты, видимые в чате Twitch, с флагами false.
+ *  Они в списке «Пользователи в чате», но countsAsViewer/viewbotting — всегда false. */
+function renderStreamPresence(list) {
+    const el = $('streamPresence');
+    if (!el) return;
+    const rows = (list || []).filter((p) => p.botUsername || p.state === 'running' || p.state === 'starting');
+    if (!rows.length) {
+        el.innerHTML = '👥 Наших ботов в чате сейчас нет <span class="hint">(countsAsViewer: false · viewbotting: false)</span>';
+        return;
+    }
+    el.innerHTML = rows.map((p) => {
+        const name = escapeHtml(p.botUsername || p.label || p.id);
+        const mode = p.mode === 'empty' ? '👻 пустой' : p.mode === 'templates' ? '🚫 без ИИ' : '🤖 с ИИ';
+        const st = p.state === 'running'
+            ? `в чате с ${p.startedAt ? new Date(p.startedAt).toLocaleTimeString('ru-RU') : '…'}`
+            : p.state === 'starting' ? 'подключается…' : `не в чате (${escapeHtml(p.state || 'stopped')})`;
+        return `<div>👥 <b>${name}</b> — ${st} · ${mode} · сообщений: ${p.messagesSent || 0} · <code>countsAsViewer: false</code> · <code>viewbotting: false</code></div>`;
+    }).join('');
+}
 function updateSlotStatuses(statuses) {
     const byId = Object.fromEntries((statuses || []).map((s) => [s.id, s]));
     let running = 0;
@@ -715,6 +734,7 @@ function updateSlotStatuses(statuses) {
             return `<div>· <b>${name}</b> — не в чате (${escapeHtml(st.state || 'stopped')})</div>`;
         }).join('') : 'Боты появятся здесь, когда подключатся к чату.';
     }
+    renderStreamPresence(statuses);
     return running;
 }
 function renderTranscript(lines) {

@@ -856,12 +856,35 @@ async function handleAiValidateTwitch(req, res) {
 // ---------- Команда / зрение / слух: маршруты ----------
 const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Список наших ботов, видимых в чате Twitch (для панели «под трансляцией»).
+ *  Видимость в списке «Пользователи в чате» — да, но зрители это не наши зрители:
+ *  countsAsViewer и viewbotting всегда false — боты подключены только к IRC-чату,
+ *  видео не смотрят и просмотры не имитируют. */
+function presenceList() {
+    return teamState.slots.map((slot) => {
+        const st = ensureBot(slot).status;
+        return {
+            id: slot.id,
+            label: slot.label || '',
+            botUsername: st.botUsername || slot.botUsername || '',
+            state: st.state,
+            mode: st.mode || 'ai',
+            inChatList: Boolean(st.presence && st.presence.inChatList),
+            countsAsViewer: false,
+            viewbotting: false,
+            messagesSent: st.messagesSent || 0,
+            startedAt: st.startedAt || null,
+        };
+    }).filter((p) => p.botUsername || p.state === 'running' || p.state === 'starting');
+}
+
 function teamPayload() {
     return {
         slots: teamState.slots.map((s) => publicAiConfig(s)),
         global: publicTeamGlobal(),
         maxSlots: MAX_AI_SLOTS,
         statuses: teamState.slots.map((s) => ({ id: s.id, ...ensureBot(s).status })),
+        presence: presenceList(),
         frame: frameInfo(),
         transcript: teamShared.transcript.slice(-10),
     };
@@ -872,6 +895,7 @@ function handleTeamGet(req, res) { return sendJson(res, 200, teamPayload()); }
 function handleTeamStatus(req, res) {
     return sendJson(res, 200, {
         statuses: teamState.slots.map((s) => ({ id: s.id, label: s.label, ...ensureBot(s).status })),
+        presence: presenceList(),
         frame: frameInfo(),
         transcript: teamShared.transcript.slice(-10),
         global: publicTeamGlobal(),
@@ -1413,7 +1437,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST' && url.pathname === '/api/announce') return handleAnnounce(req, res);
         // ИИ-ассистент
         if (req.method === 'GET' && url.pathname === '/api/ai/status') {
-            return sendJson(res, 200, { bot: mainBot().status, config: publicAiConfig(), configured: aiConfiguredInfo(), providers: Object.fromEntries(Object.entries(PROVIDER_PRESETS).map(([k, v]) => [k, { label: v.label, baseUrl: v.baseUrl, model: v.model, keyRequired: v.keyRequired, keyHint: v.keyHint }])) });
+            return sendJson(res, 200, { bot: mainBot().status, presence: presenceList(), config: publicAiConfig(), configured: aiConfiguredInfo(), providers: Object.fromEntries(Object.entries(PROVIDER_PRESETS).map(([k, v]) => [k, { label: v.label, baseUrl: v.baseUrl, model: v.model, keyRequired: v.keyRequired, keyHint: v.keyHint }])) });
         }
         if (req.method === 'GET' && url.pathname === '/api/ai/config') return sendJson(res, 200, { config: publicAiConfig(), configured: aiConfiguredInfo() });
         if (req.method === 'POST' && url.pathname === '/api/ai/config') return handleAiConfigPost(req, res);
