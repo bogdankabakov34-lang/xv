@@ -500,6 +500,19 @@ const clampNum = (v, min, max, dflt) => {
 const AI_ROLES = ['commentator', 'moderator', 'faq', 'analyst', 'listener', 'hype', 'custom'];
 
 /** Слить входящий конфиг (из интерфейса) в базовый (по умолчанию — главный). Пустые секреты = «оставить как есть». */
+/** Из ссылки на стрим (https://www.twitch.tv/ник, m.twitch.tv/ник, twitch.tv/ник) или
+ *  просто ника — логин канала. Служебные пути twitch.tv (videos, clips…) — не канал → ''. */
+const TWITCH_RESERVED_PATHS = new Set(['videos', 'clips', 'directory', 'p', 'login', 'signup', 'settings', 'dashboard', 'downloads', 'jobs', 'music', 'following', 'inventory', 'wallet', 'prime', 'subs', 'bits']);
+function parseChannelLogin(input) {
+    let v = String(input || '').trim().toLowerCase();
+    if (!v) return '';
+    v = v.replace(/^https?:\/\//, '').replace(/^(?:www\.|m\.)/, '');
+    if (v.startsWith('twitch.tv/')) v = v.slice('twitch.tv/'.length);
+    v = v.split(/[/?#\s]/)[0].replace(/^[@#]/, '');
+    if (!v || TWITCH_RESERVED_PATHS.has(v)) return '';
+    return v;
+}
+
 function mergeAiConfig(incoming = {}, base = aiConfig) {
     const src = incoming || {};
     const next = { ...(base || aiConfig) };
@@ -525,9 +538,9 @@ function mergeAiConfig(incoming = {}, base = aiConfig) {
         next.botUsername = v;
     }
     if (typeof src.channel === 'string') {
-        const v = src.channel.trim().toLowerCase().replace(/^[@#]/, '');
-        if (v && !/^[a-z0-9_]{3,25}$/.test(v)) throw new Error('Канал: 3–25 символов, только латиница/цифры/_');
-        next.channel = v;
+        const v = parseChannelLogin(src.channel);
+        if (v && !/^[a-z0-9_]{3,25}$/.test(v)) throw new Error('Канал: ссылка на стрим (twitch.tv/ник) или ник 3–25 символов, только латиница/цифры/_');
+        next.channel = v || next.channel;
     }
     // Секреты: пустая строка не затирает сохранённые; явный clear* — затирает
     if (src.clearApiKey === true) next.apiKey = '';
@@ -1227,9 +1240,9 @@ async function handleAiOneClick(req, res) {
             aiConfig = mergeAiConfig(body.config, aiConfig);
             syncMainSlot();
         }
-        const channel = String(body.channel || body.login || aiConfig.channel || '').trim().toLowerCase();
+        const channel = parseChannelLogin(body.channel || body.login) || aiConfig.channel || '';
         if (channel) {
-            if (!/^[a-z0-9_]{3,25}$/.test(channel)) throw new Error('Канал: 3–25 символов, только латиница/цифры/_');
+            if (!/^[a-z0-9_]{3,25}$/.test(channel)) throw new Error('Канал: ссылка на стрим (twitch.tv/ник) или ник 3–25 символов, только латиница/цифры/_');
             aiConfig = mergeAiConfig({ channel }, aiConfig);
             syncMainSlot();
         }
@@ -1246,7 +1259,9 @@ async function handleAiOneClick(req, res) {
         teamState.global.visionEnabled = !noAi;
         teamState.global.hearAutoReact = !empty;
         // Команда до запрошенного числа (автонастройка слотов)
-        const count = Math.min(MAX_AI_SLOTS, Math.max(1, Math.round(+body.count) || 1));
+        const requestedCount = Math.round(+body.count) || 1;
+        const count = Math.min(MAX_AI_SLOTS, Math.max(1, requestedCount));
+        const clamped = requestedCount > MAX_AI_SLOTS;
         ensureAutoSlots(count);
         aiConfig = teamState.slots[0];
         aiConfig.autoComment = !empty; aiConfig.answerMentions = !empty; aiConfig.visionEnabled = !noAi;
@@ -1273,7 +1288,8 @@ async function handleAiOneClick(req, res) {
         }
         const launched = results.filter((r) => r.ok).length;
         aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; ${empty ? 'пустые боты 👻 молча присутствуют в чате, зрение ВЫКЛ' : noAi ? 'режим без ИИ (шаблоны), зрение ВЫКЛ' : 'автозрение ВКЛ'}, ${empty ? 'слух-реакции ВЫКЛ' : 'реакции на слух ВКЛ'}`);
-        return sendJson(res, 200, { ok: launched > 0, results, statuses: teamPayload().statuses, slots: teamPayload().slots, global: publicTeamGlobal(), frame: frameInfo() });
+        if (clamped) aiLog('warn', `Запрошено ботов: ${requestedCount}, но максимум ${MAX_AI_SLOTS} (по числу Twitch-аккаунтов с токенами) — поднято ${count}; боты в чате — не зрители, счётчик 👁 не меняется`);
+        return sendJson(res, 200, { ok: launched > 0, clamped, requested: requestedCount, results, statuses: teamPayload().statuses, slots: teamPayload().slots, global: publicTeamGlobal(), frame: frameInfo() });
     } catch (e) {
         return sendJson(res, e.status || 400, { error: e.message });
     }

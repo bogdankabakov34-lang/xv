@@ -1035,6 +1035,53 @@ function ocMsg(html, isError = false) {
     $('ocMsg').innerHTML = html ? `<span class="${isError ? 'err' : 'ok'}">${html}</span>` : '';
 }
 
+/** Ник канала из ссылки на стрим (twitch.tv/ник, m.twitch.tv/ник…) или голого ника. */
+function parseStreamLogin(v) {
+    let s2 = String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^(?:www\.|m\.)/, '');
+    if (s2.startsWith('twitch.tv/')) s2 = s2.slice('twitch.tv/'.length);
+    s2 = s2.split(/[/?#\s]/)[0].replace(/^[@#]/, '');
+    if (['videos', 'clips', 'directory', 'p', 'login', 'signup', 'settings', 'dashboard'].includes(s2)) return '';
+    return s2;
+}
+function qjMsg(text, isErr) { const el = $('qjMsg'); if (el) el.innerHTML = isErr ? `<span class="err">${text}</span>` : text; }
+$('qjStartBtn')?.addEventListener('click', async () => {
+    const login = parseStreamLogin($('qjLink').value);
+    if (!/^[a-z0-9_]{3,25}$/.test(login)) { qjMsg('Вставьте ссылку вида https://www.twitch.tv/ваш_ник (или просто ник канала).', true); return; }
+    const mode = $('qjMode').value;
+    let count = Math.round(+$('qjCount').value) || 1;
+    const clampedNote = count > 10 ? ` Запрошено ${count} — больше 10 нельзя (по числу аккаунтов), поднимем 10.` : '';
+    count = Math.min(10, Math.max(1, count));
+    $('ocChannel').value = login; // синхронизируем с карточкой oneclick ниже
+    qjMsg(`Запускаю ${count} бот(ов) в чат #${escapeHtml(login)}…`);
+    try {
+        const mainCfg = collectAiConfig();
+        const data = await aiPost('/api/ai/oneclick', {
+            channel: login,
+            count,
+            config: {
+                ...mainCfg,
+                channel: login,
+                autoComment: mode !== 'empty',
+                answerMentions: mode !== 'empty',
+                aiEnabled: mode === 'ai',
+                emptyMode: mode === 'empty',
+                visionEnabled: mode === 'ai',
+                visionIntervalSec: 120,
+                onlyWhenLive: true,
+            },
+            global: { ...collectTeamPayload().global, visionEnabled: mode === 'ai', hearAutoReact: mode !== 'empty' },
+        });
+        const launched = (data.results || []).filter((r) => r.ok);
+        const failed = (data.results || []).filter((r) => !r.ok && !r.skipped);
+        qjMsg(`В чате #${escapeHtml(login)} стартовало ботов: ${launched.length}` +
+            (failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error || 'нет токена')}`).join('; ')}` : '') +
+            `${clampedNote} · видны в списке чата Twitch, зрителями не считаются (countsAsViewer: false · viewbotting: false). Кто сейчас в чате — в блоке 1 под трансляцией и в блоке 9.`,
+            launched.length === 0);
+        loadAiStatus(); loadTeam(); pollTeam();
+    } catch (err) {
+        qjMsg(escapeHtml(err.message), true);
+    }
+});
 $('ocStartBtn').addEventListener('click', async () => {
     // 1) Слух стартуем СИНХРОННО в жесте клика — браузер покажет запрос звука сразу
     let hearingError = null;
