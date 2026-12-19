@@ -745,23 +745,20 @@ async function pollTeam() {
     } catch { /* не критично */ }
 }
 
-$('addSlotBtn').addEventListener('click', () => {
-    const cards = document.querySelectorAll('.slotCard');
-    if (cards.length >= 10) { teamMsg('Максимум 10 ИИ-аккаунтов.', true); return; }
-    const n = cards.length + 1;
-    const channel = ($('aiChannel').value.trim() || $('loginInput').value.trim() || 'mychannel');
-    const preset = ROLE_PRESETS.commentator;
-    teamData.slots.push({
-        id: 'slot' + Date.now().toString(36), label: 'ИИ-' + n, role: 'commentator', enabled: true,
-        provider: 'openai', baseUrl: (aiPresets.openai || {}).baseUrl || 'https://api.openai.com/v1',
-        model: (aiPresets.openai || {}).model || 'gpt-4o-mini', botUsername: `${channel}_ai${n}`.slice(0, 25),
-        channel, temperature: 0.7, persona: preset.persona, autoComment: true, answerMentions: true,
-        welcome: false, visionEnabled: false, onlyWhenLive: true, autoIntervalSec: 300, visionIntervalSec: 120,
-    });
-    renderSlots();
-    teamMsg('Слот добавлен локально — заполните его и нажмите «Сохранить команду».');
+$('addSlotBtn').addEventListener('click', async () => {
+    if (document.querySelectorAll('.slotCard').length >= 10) { teamMsg('Максимум 10 ИИ-аккаунтов.', true); return; }
+    teamMsg('Добавляю бота с автонастройкой…');
+    try {
+        const data = await aiPost('/api/ai/team/auto-add', { count: 1 });
+        teamData = data;
+        applyTeamGlobal(data.global);
+        renderSlots();
+        updateSlotStatuses(data.statuses);
+        renderTranscript(data.transcript);
+        const created = data.created || [];
+        teamMsg(`Добавлено ботов: ${created.length} — автоматически смотрят общий стрим (зрение + слух включены).${created[0] ? ` Осталось вписать OAuth-токен в карточку «${escapeHtml(created[0].label)}».` : ''}`);
+    } catch (err) { teamMsg(escapeHtml(err.message), true); }
 });
-
 $('slotsContainer').addEventListener('change', (e) => {
     const card = e.target.closest('.slotCard');
     if (!card) return;
@@ -926,34 +923,38 @@ function stopHearing() {
     $('hearBtn').classList.add('primary');
     const st = $('hearStatus'); st.classList.remove('recording'); st.textContent = `Не слушаю (отправлено кусков: ${hearChunks})`;
 }
+async function beginHearing(source) {
+    if (hearRecorder) return true;
+    if (source === 'screen') {
+        const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const audioTracks = display.getAudioTracks();
+        if (!audioTracks.length) { display.getTracks().forEach((t) => t.stop()); throw new Error('Нет звуковой дорожки: выберите вкладку и включите «Поделиться звуком вкладки»'); }
+        display.getVideoTracks().forEach((t) => t.stop());
+        hearStream = new MediaStream(audioTracks);
+    } else {
+        hearStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => window.MediaRecorder?.isTypeSupported(m)) || '';
+    hearRecorder = new MediaRecorder(hearStream, mimeType ? { mimeType } : undefined);
+    hearChunks = 0;
+    hearRecorder.ondataavailable = async (e) => {
+        if (!e.data || !e.data.size) return;
+        hearChunks++;
+        const st = $('hearStatus');
+        st.textContent = `🔴 Слушаю… распознаю кусок №${hearChunks}`;
+        try { await sendAudioBlob(e.data); } catch (err) { st.textContent = '⚠️ ' + err.message; }
+    };
+    hearRecorder.start(20000);
+    $('hearBtn').textContent = '⏹ Перестать слушать';
+    const st = $('hearStatus'); st.classList.add('recording'); st.textContent = '🔴 Слушаю… первый кусок уйдёт на распознавание через ~20 сек';
+    teamMsg('Слух включён: звук пишется кусками по 20 сек и распознаётся вашим STT.');
+    return true;
+}
 $('hearBtn').addEventListener('click', async () => {
     if (hearRecorder) { stopHearing(); return; }
     try {
         await saveTeam(false); // STT-настройки и слоты должны быть сохранены на сервере
-        const source = $('hearSource').value;
-        if (source === 'screen') {
-            const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-            const audioTracks = display.getAudioTracks();
-            if (!audioTracks.length) { display.getTracks().forEach((t) => t.stop()); throw new Error('Нет звуковой дорожки: выберите вкладку и включите «Поделиться звуком вкладки»'); }
-            display.getVideoTracks().forEach((t) => t.stop());
-            hearStream = new MediaStream(audioTracks);
-        } else {
-            hearStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        }
-        const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => window.MediaRecorder?.isTypeSupported(m)) || '';
-        hearRecorder = new MediaRecorder(hearStream, mimeType ? { mimeType } : undefined);
-        hearChunks = 0;
-        hearRecorder.ondataavailable = async (e) => {
-            if (!e.data || !e.data.size) return;
-            hearChunks++;
-            const st = $('hearStatus');
-            st.textContent = `🔴 Слушаю… распознаю кусок №${hearChunks}`;
-            try { await sendAudioBlob(e.data); } catch (err) { st.textContent = '⚠️ ' + err.message; }
-        };
-        hearRecorder.start(20000);
-        $('hearBtn').textContent = '⏹ Перестать слушать';
-        const st = $('hearStatus'); st.classList.add('recording'); st.textContent = '🔴 Слушаю… первый кусок уйдёт на распознавание через ~20 сек';
-        teamMsg('Слух включён: звук пишется кусками по 20 сек и распознаётся вашим STT.');
+        await beginHearing($('hearSource').value);
     } catch (err) { teamMsg(escapeHtml(err.message), true); }
 });
 $('transcribeFileBtn').addEventListener('click', async () => {
@@ -973,6 +974,71 @@ $('transcribeFileBtn').addEventListener('click', async () => {
         };
         reader.readAsDataURL(file);
     } catch (err) { teamMsg(escapeHtml(err.message), true); }
+});
+
+// ---------------- Запуск в один клик ----------------
+if (channel?.login) $('ocChannel').value = channel.login;
+const _renderChannelForOneClick = renderChannel;
+renderChannel = function (ch) {
+    _renderChannelForOneClick(ch);
+    if (ch?.login && !$('ocChannel').value.trim()) $('ocChannel').value = ch.login;
+};
+
+function ocMsg(html, isError = false) {
+    $('ocMsg').innerHTML = html ? `<span class="${isError ? 'err' : 'ok'}">${html}</span>` : '';
+}
+
+$('ocStartBtn').addEventListener('click', async () => {
+    // 1) Слух стартуем СИНХРОННО в жесте клика — браузер покажет запрос звука сразу
+    let hearingError = null;
+    const hearingPromise = beginHearing($('ocHearSource').value)
+        .then(() => {})
+        .catch((e) => { hearingError = e; });
+    ocMsg('Запускаю ботов, зрение и слух… если браузер спросил звук — выберите вкладку со стримом.');
+    try {
+        // 2) Боты + автозрение + реакции на слух — одним запросом на сервер
+        const login = $('ocChannel').value.trim() || $('loginInput').value.trim() || $('campLogin').value.trim();
+        const mainCfg = collectAiConfig();
+        const payload = {
+            channel: login,
+            count: parseInt($('ocBotCount').value, 10) || 1,
+            config: {
+                ...mainCfg,
+                channel: login,
+                autoComment: true,
+                answerMentions: true,
+                visionEnabled: true,
+                visionIntervalSec: 120,
+                onlyWhenLive: true,
+            },
+            global: { ...collectTeamPayload().global, visionEnabled: true, hearAutoReact: true },
+        };
+        const data = await aiPost('/api/ai/oneclick', payload);
+        loadAiStatus();
+        loadTeam();
+        const launched = (data.results || []).filter((r) => r.ok);
+        const failed = (data.results || []).filter((r) => !r.ok && !r.skipped);
+        await hearingPromise;
+        const hearText = hearRecorder ? '🎧 слух включён' : `слух не включился (${hearingError ? escapeHtml(hearingError.message) : 'нет разрешения'}) — включите его кнопкой в блоке 9`;
+        ocMsg(`Ботов запущено: ${launched.length}${failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error)}`).join('; ')}` : ''} · 👁 зрение включено · ${hearText}`,
+            launched.length === 0);
+        $('ocStatus').innerHTML = `⚡ Работают боты: <b>${launched.map((r) => escapeHtml(r.label)).join(', ') || '—'}</b> · ` +
+            `кадр: ${data.frame ? `${escapeHtml(data.frame.source || 'кадр')} — боты видят стрим 👁` : 'возьмётся сам с Twitch, когда канал в эфире'} · ${hearText}.` +
+            `<br>Лог — в блоке 8, статусы слотов — в блоке 9.`;
+        pollAiLogs(); pollTeam();
+    } catch (err) {
+        await hearingPromise;
+        ocMsg(escapeHtml(err.message), true);
+        if (hearingError) teamMsg('Слух: ' + escapeHtml(hearingError.message), true);
+    }
+});
+
+$('ocStopBtn').addEventListener('click', async () => {
+    try { await aiPost('/api/ai/team/stop-all', {}); } catch {}
+    if (hearRecorder) stopHearing();
+    ocMsg('Боты и слух остановлены.');
+    $('ocStatus').textContent = 'Остановлено. Запуск — кнопкой выше.';
+    loadTeam();
 });
 
 // ---------------- Кампания «Разгон до N зрителей» ----------------

@@ -1110,6 +1110,143 @@ async function handleAiOAuthCallback(req, res, url) {
     } catch (e) { return fail(e.message); }
 }
 
+// ---------- Автодобавление ботов и запуск в один клик ----------
+const AUTO_ROLE_TEMPLATES = [
+    // слот №2 (первый добавленный) — аналитик с зрением, дальше по кругу
+    { role: 'analyst', short: '👁 Аналитик', persona: 'Ты — аналитик с глазами: следишь за кадром стрима и коротко комментируешь видимые события, счёт и повороты игры.', autoComment: false, welcome: false, visionEnabled: true },
+    { role: 'listener', short: '🎧 Слушатель', persona: 'Ты — внимательный слушатель: живо реагируешь на реплики стримера из транскрипта и поддерживаешь беседу с чатом.', autoComment: true, welcome: false, visionEnabled: false },
+    { role: 'commentator', short: '🎙 Комментатор', persona: 'Ты — комментатор по ходу стрима: коротко реагируешь на происходящее в игре и в чате, поддерживаешь разговор.', autoComment: true, welcome: false, visionEnabled: false },
+    { role: 'faq', short: '❓ FAQ', persona: 'Ты — справочный ассистент: коротко отвечаешь на частые вопросы строго по контексту канала.', autoComment: false, welcome: false, visionEnabled: false },
+    { role: 'hype', short: '📣 Хайп', persona: 'Ты — дружелюбный хайп-ассистент: тепло приветствуешь новых зрителей и подбадриваешь чат.', autoComment: true, welcome: true, visionEnabled: false },
+    { role: 'moderator', short: '🛡 Модератор-помощник', persona: 'Ты — помощник модератора: вежливо объясняешь правила канала из контекста. Сам никого не наказываешь.', autoComment: false, welcome: false, visionEnabled: false },
+];
+
+function captureFrameInBackground(login) {
+    if (!login) return;
+    fetchStreamFrame(login).then((f) => {
+        teamShared.frame = f;
+        const b = botInstances.get(teamState.slots[0].id);
+        if (b) b.frame = f;
+        teamShared.lastVisionHash = '';
+        aiLog('ok', `👁 Кадр стрима получен (${login}) — боты видят эфир`);
+    }).catch((e) => aiLog('warn', `👁 Кадр с Twitch пока не взят (${login}): ${e.message} — в эфире бот возьмёт его сам (автозрение) или загрузите скриншот в блоке 9`));
+}
+
+function uniqueSlotId() {
+    let id;
+    do { id = 'auto' + Date.now().toString(36) + Math.floor(Math.random() * 96); } while (slotById(id));
+    return id;
+}
+
+/**
+ * Довести команду до total слотов: новые боты автоматически получают настройки ИИ
+ * главного слота (провайдер/модель/ключ/контекст), роль по кругу, общий канал —
+ * и сразу смотрят/слушают стрим через общие кадр+транскрипт и автозрение.
+ * OAuth-токен Twitch у каждого аккаунта свой — его нельзя клонировать.
+ */
+function ensureAutoSlots(total) {
+    const target = Math.min(MAX_AI_SLOTS, Math.max(teamState.slots.length, Math.round(+total) || teamState.slots.length));
+    const main = teamState.slots[0];
+    const created = [];
+    while (teamState.slots.length < target) {
+        const idx = teamState.slots.length; // 1 = второй слот
+        const tpl = AUTO_ROLE_TEMPLATES[(idx - 1) % AUTO_ROLE_TEMPLATES.length];
+        const channel = main.channel || '';
+        const slot = {
+            ...defaultAiConfig(),
+            id: uniqueSlotId(),
+            label: `${tpl.short} ${idx + 1}`,
+            role: tpl.role,
+            persona: tpl.persona,
+            enabled: true,
+            provider: main.provider, baseUrl: main.baseUrl, model: main.model, apiKey: main.apiKey,
+            temperature: main.temperature, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
+            contextText: main.contextText, stopWords: main.stopWords,
+            channel,
+            botUsername: channel ? `${channel}_ai${idx + 1}`.slice(0, 25) : '',
+            botToken: '',
+            autoComment: tpl.autoComment, answerMentions: true, welcome: tpl.welcome,
+            visionEnabled: tpl.visionEnabled, visionIntervalSec: 120, onlyWhenLive: true,
+        };
+        teamState.slots.push(slot);
+        created.push(slot);
+        aiLog('info', `Автосоздан слот «${slot.label}» (${slot.role}): настройки ИИ скопированы с главного, смотрит общий стрим. Осталось вписать его OAuth-токен в карточке блока 9.`);
+    }
+    if (created.length) {
+        teamState.global.visionEnabled = true;
+        teamState.global.hearAutoReact = true;
+        syncSharedBotUsernames();
+        saveAiConfig();
+        captureFrameInBackground(main.channel);
+    }
+    return created;
+}
+
+async function handleTeamAutoAdd(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    const add = Math.min(MAX_AI_SLOTS, Math.max(1, Math.round(+body.count) || 1));
+    const created = ensureAutoSlots(teamState.slots.length + add);
+    return sendJson(res, 200, { ok: true, created: created.map((s) => publicAiConfig(s)), ...teamPayload() });
+}
+
+/** Один клик: включить главному боту комментирование+зрение, поднять автозрение/слух-реакции, добавить слоты и запустить всех с токенами. */
+async function handleAiOneClick(req, res) {
+    const body = (await readBody(req).catch(() => ({}))) || {};
+    try {
+        if (body.config) {
+            aiConfig = mergeAiConfig(body.config, aiConfig);
+            syncMainSlot();
+        }
+        const channel = String(body.channel || body.login || aiConfig.channel || '').trim().toLowerCase();
+        if (channel) {
+            if (!/^[a-z0-9_]{3,25}$/.test(channel)) throw new Error('Канал: 3–25 символов, только латиница/цифры/_');
+            aiConfig = mergeAiConfig({ channel }, aiConfig);
+            syncMainSlot();
+        }
+        if (body.global) saveTeamFromBody({ global: body.global });
+        aiConfig = teamState.slots[0];
+        // Главный бот: сразу комментирует и видит
+        aiConfig.autoComment = true;
+        aiConfig.answerMentions = true;
+        aiConfig.visionEnabled = true;
+        aiConfig.onlyWhenLive = true;
+        if (!aiConfig.visionIntervalSec) aiConfig.visionIntervalSec = 120;
+        teamState.global.visionEnabled = true;
+        teamState.global.hearAutoReact = true;
+        // Команда до запрошенного числа (автонастройка слотов)
+        const count = Math.min(MAX_AI_SLOTS, Math.max(1, Math.round(+body.count) || 1));
+        ensureAutoSlots(count);
+        aiConfig = teamState.slots[0];
+        aiConfig.autoComment = true; aiConfig.answerMentions = true; aiConfig.visionEnabled = true;
+        syncSharedBotUsernames();
+        saveAiConfig();
+        // Кадр — сразу, не дожидаясь тика автозрения
+        captureFrameInBackground(aiConfig.channel);
+        // Запуск всех включённых слотов с токенами (по очереди)
+        const results = [];
+        for (const slot of teamState.slots) {
+            if (slot.enabled === false) { results.push({ id: slot.id, label: slot.label, ok: false, skipped: true, error: 'Слот выключен в команде' }); continue; }
+            if (!slot.botUsername || !slot.botToken) {
+                results.push({ id: slot.id, label: slot.label, ok: false, error: 'Нужен OAuth-токен этого бота — впишите в карточке блока 9' });
+                continue;
+            }
+            try {
+                if (teamState.slots.length > 1) assertTransparentBotName(slot);
+                await ensureBot(slot).start();
+                results.push({ id: slot.id, label: slot.label, ok: true });
+                await waitMs(1200);
+            } catch (e) {
+                results.push({ id: slot.id, label: slot.label, ok: false, error: e.message });
+            }
+        }
+        const launched = results.filter((r) => r.ok).length;
+        aiLog(launched ? 'ok' : 'warn', `⚡ One-click запуск: стартовало слотов ${launched} из ${results.length}; автозрение ВКЛ, реакции на слух ВКЛ`);
+        return sendJson(res, 200, { ok: launched > 0, results, statuses: teamPayload().statuses, slots: teamPayload().slots, global: publicTeamGlobal(), frame: frameInfo() });
+    } catch (e) {
+        return sendJson(res, e.status || 400, { error: e.message });
+    }
+}
+
 // ---------- Кампания «Разгон до N реальных зрителей» ----------
 // Сервер сам следит за РЕАЛЬНЫМ онлайном канала (Helix/decapi) и на отметках
 // 25/50/75/100% цели шлёт поздравления в Discord/Telegram стримера.
@@ -1293,6 +1430,8 @@ const server = http.createServer(async (req, res) => {
             return handleTeamStop(req, res, b.id);
         }
         if (req.method === 'POST' && url.pathname === '/api/ai/team/start-all') return handleTeamStartAll(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/team/auto-add') return handleTeamAutoAdd(req, res);
+        if (req.method === 'POST' && url.pathname === '/api/ai/oneclick') return handleAiOneClick(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/team/stop-all') return handleTeamStopAll(req, res);
         if (req.method === 'POST' && url.pathname === '/api/ai/frame') return handleAiFramePost(req, res);
         if (req.method === 'GET' && url.pathname === '/api/ai/frame') return handleAiFrameGet(req, res);

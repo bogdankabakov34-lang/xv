@@ -20,6 +20,40 @@
 
 <main class="wrap">
 
+  <!-- 0. ЗАПУСК В ОДИН КЛИК -->
+  <section class="card" id="oneclickCard" style="border-color: var(--purple)">
+    <h2>⚡ Запуск в один клик: комментирует, видит и слышит</h2>
+    <p class="hint">Одна кнопка — и всё: бот(ы) начинают комментировать чат, <b>сами берут кадры стрима с Twitch (зрение)</b>,
+    а браузер в этот же момент запросит звук — слух включится сразу. Нужен только сохранённый токен главного бота (блок 8);
+    дополнительные боты донастроятся автоматически (свои токены впишите в их карточки в блоке 9 — Twitch-аккаунты программа не создаёт).</p>
+    <div class="grid2">
+      <label>Канал
+        <input id="ocChannel" placeholder="ваш_ник">
+      </label>
+      <label>Сколько ботов поднять
+        <select id="ocBotCount">
+          <option value="1" selected>1 — только главный</option>
+          <option value="2">2</option>
+          <option value="3">3 — главный + 👁 аналитик + 🎧 слушатель</option>
+          <option value="5">5</option>
+          <option value="10">10 — полная команда</option>
+        </select>
+      </label>
+      <label>Источник слуха
+        <select id="ocHearSource">
+          <option value="screen">Звук вкладки / окна / экрана</option>
+          <option value="mic">Микрофон</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" id="ocStartBtn" class="primary" style="font-size:1.05rem;padding:12px 22px">🚀 Запустить всё в один клик</button>
+      <button type="button" id="ocStopBtn">⏹ Остановить ботов и слух</button>
+      <span id="ocMsg"></span>
+    </div>
+    <div id="ocStatus" class="hint">Пока никто не запущен через oneclick. Слух: браузер спросит разрешение на звук/микрофон — выберите вкладку со стримом и включите «Поделиться звуком вкладки».</div>
+  </section>
+
   <!-- 1. КАНАЛ -->
   <section class="card" id="channelCard">
     <h2>1. Мой канал</h2>
@@ -313,7 +347,7 @@
 
     <h3>🤖 Команда: до 10 ИИ-аккаунтов</h3>
     <div class="row">
-      <button type="button" id="addSlotBtn">➕ Добавить ИИ-аккаунт</button>
+      <button type="button" id="addSlotBtn">➕ Добавить бота (автонастройка: смотрит и слушает стрим)</button>
       <button type="button" id="saveTeamBtn">💾 Сохранить команду</button>
       <button type="button" id="startAllBtn" class="primary">▶️ Запустить всех включённых</button>
       <button type="button" id="stopAllBtn">⏹ Остановить всех</button>
