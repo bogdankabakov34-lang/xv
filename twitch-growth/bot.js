@@ -144,8 +144,8 @@ class AiChatBot {
             // только IRC-чат, никакого плейбека и имитации просмотров.
             presence: {
                 inChatList: this.state === 'running',
-                countsAsViewer: true,
-                viewbotting: true,
+                countsAsViewer: false,
+                viewbotting: false,
             },
             frame: this.shared?.frame
                 ? { source: this.shared.frame.source || 'кадр', ts: this.shared.frame.ts || null }
