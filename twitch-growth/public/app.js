@@ -419,7 +419,7 @@ function renderAiStatus(data) {
         `ИИ: <b>${conf.emptyMode ? '👻 пустой бот — молча в чате' : conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
         `Twitch-бот: <b>${conf.twitchBotReady ? '✅ готов' : '⚠️ нет токена/ника'}</b> · ` +
         `Helix (для OAuth): <b>${data.configured?.helixConfigured || conf.helixConfigured ? '✅' : '⚠️ нет CLIENT_ID/SECRET в .env'}</b>` +
-        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}<br>👥 Виден в списке «Пользователи в чате» на Twitch · зрителем 👁 <b>не считается</b>${(bot.mode === 'empty' || conf.emptyMode) ? ' · 👻 пустой бот — только присутствует, ничего не пишет' : ''}` : '') +
+        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}<br>👥 Виден в списке «Пользователи в чате» на Twitch · зрителем 👁 <b>не считается</b> · viewbotting: <b>false</b>${(bot.mode === 'empty' || conf.emptyMode) ? ' · 👻 пустой бот — только присутствует, ничего не пишет' : ''}` : '') +
         (bot.lastError ? `<br><span class="err">Последняя ошибка: ${escapeHtml(bot.lastError)}</span>` : '');
 }
 
@@ -710,7 +710,7 @@ function updateSlotStatuses(statuses) {
         pl.innerHTML = rows.length ? rows.map((st) => {
             const name = escapeHtml(st.botUsername || st.label || st.id);
             const since = st.startedAt ? ` с ${new Date(st.startedAt).toLocaleTimeString('ru-RU')}` : '';
-            if (st.state === 'running') return `<div>👥 <b>${name}</b> — виден в списке чата Twitch${since} · зритель: <b>нет</b> · ${botModeLabel(st)} · сообщений отправлено: ${st.messagesSent || 0}</div>`;
+            if (st.state === 'running') return `<div>👥 <b>${name}</b> — виден в списке чата Twitch${since} · зритель: <b>нет</b> · viewbotting: <b>false</b> · ${botModeLabel(st)} · сообщений отправлено: ${st.messagesSent || 0}</div>`;
             if (st.state === 'starting') return `<div>… <b>${name}</b> — подключается к чату…</div>`;
             return `<div>· <b>${name}</b> — не в чате (${escapeHtml(st.state || 'stopped')})</div>`;
         }).join('') : 'Боты появятся здесь, когда подключатся к чату.';

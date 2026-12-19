@@ -138,9 +138,14 @@ class AiChatBot {
             // Видимость на Twitch: подключённый бот виден в списке «Пользователи в чате»
             // (IRC JOIN), но зрителем НЕ считается — счётчик зрителей под плеером
             // считает только тех, у кого открыто видео.
+            // viewbotting=false: программа никогда не имитирует просмотр видео.
+            // Twitch это поле не читает (такого API нет) — флаг фиксирует заявленный
+            // режим в нашем статусе и логах; соответствие правилам — поведением:
+            // только IRC-чат, никакого плейбека и имитации просмотров.
             presence: {
                 inChatList: this.state === 'running',
                 countsAsViewer: false,
+                viewbotting: false,
             },
             frame: this.shared?.frame
                 ? { source: this.shared.frame.source || 'кадр', ts: this.shared.frame.ts || null }
@@ -231,6 +236,7 @@ class AiChatBot {
         if (this.isEmptyMode(cfg)) {
             this.log('info', `Пустой бот ${botUsername} 👻: просто присутствую в чате #${channelLogin} и ничего не пишу — нужен только этот токен, ключ ИИ не требуется`);
         }
+        this.log('info', 'viewbotting=false: подключён только к чату, видео не воспроизвожу, зрителей не накручиваю');
         if (this.state === 'running' || this.state === 'starting') throw new Error('Бот уже запущен');
         this.shouldRun = true;
         this.botUsername = botUsername;
