@@ -419,7 +419,7 @@ function renderAiStatus(data) {
         `ИИ: <b>${conf.emptyMode ? '👻 пустой бот — молча в чате' : conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
         `Twitch-бот: <b>${conf.twitchBotReady ? '✅ готов' : '⚠️ нет токена/ника'}</b> · ` +
         `Helix (для OAuth): <b>${data.configured?.helixConfigured || conf.helixConfigured ? '✅' : '⚠️ нет CLIENT_ID/SECRET в .env'}</b>` +
-        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}` : '') +
+        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}<br>👥 Виден в списке «Пользователи в чате» на Twitch · зрителем 👁 <b>не считается</b>${(bot.mode === 'empty' || conf.emptyMode) ? ' · 👻 пустой бот — только присутствует, ничего не пишет' : ''}` : '') +
         (bot.lastError ? `<br><span class="err">Последняя ошибка: ${escapeHtml(bot.lastError)}</span>` : '');
 }
 
@@ -683,6 +683,11 @@ function applyTeamGlobal(g) {
     $('sttApiKey').value = '';
     clearSttApiKey = false;
 }
+function botModeLabel(st) {
+    if (st.emptyMode || st.mode === 'empty') return '👻 пустой — просто виден в чате, молчит';
+    if (st.mode === 'templates') return '🚫 без ИИ — шаблоны';
+    return '🤖 с ИИ';
+}
 function updateSlotStatuses(statuses) {
     const byId = Object.fromEntries((statuses || []).map((s) => [s.id, s]));
     let running = 0;
@@ -690,13 +695,26 @@ function updateSlotStatuses(statuses) {
         const st = byId[card.dataset.slotId];
         const badge = card.querySelector('[data-slot-badge]');
         if (badge && st) {
-            badge.innerHTML = slotStateBadge(st.state);
+            badge.innerHTML = slotStateBadge(st.state) + (st.emptyMode ? ' 👻' : '');
             if (st.state === 'running') running++;
         }
     });
     const b = $('teamRunningBadge');
     b.textContent = `${running} в чате`;
     b.className = 'badge ' + (running ? 'st-running' : 'st-stopped');
+    // Панель «Кто виден в чате»: боты отображаются в списке пользователей чата Twitch,
+    // но зрителями не считаются (счётчик 👁 — только смотрящие видео) и сами могут молчать.
+    const pl = $('presenceList');
+    if (pl) {
+        const rows = (statuses || []).filter((st) => st.botUsername || st.state === 'running' || st.state === 'starting');
+        pl.innerHTML = rows.length ? rows.map((st) => {
+            const name = escapeHtml(st.botUsername || st.label || st.id);
+            const since = st.startedAt ? ` с ${new Date(st.startedAt).toLocaleTimeString('ru-RU')}` : '';
+            if (st.state === 'running') return `<div>👥 <b>${name}</b> — виден в списке чата Twitch${since} · зритель: <b>нет</b> · ${botModeLabel(st)} · сообщений отправлено: ${st.messagesSent || 0}</div>`;
+            if (st.state === 'starting') return `<div>… <b>${name}</b> — подключается к чату…</div>`;
+            return `<div>· <b>${name}</b> — не в чате (${escapeHtml(st.state || 'stopped')})</div>`;
+        }).join('') : 'Боты появятся здесь, когда подключатся к чату.';
+    }
     return running;
 }
 function renderTranscript(lines) {
@@ -1031,7 +1049,7 @@ $('ocStartBtn').addEventListener('click', async () => {
         const failed = (data.results || []).filter((r) => !r.ok && !r.skipped);
         await hearingPromise;
         const hearText = hearRecorder ? '🎧 слух включён' : `слух не включился (${hearingError ? escapeHtml(hearingError.message) : 'нет разрешения'}) — включите его кнопкой в блоке 9`;
-        ocMsg(`Ботов запущено: ${launched.length}${failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error)}`).join('; ')}` : ''} · ${$('ocMode').value === 'empty' ? '👻 пустые боты молча в чате' : $('ocMode').value === 'noai' ? '👁 зрение выкл. (нужен ИИ)' : '👁 зрение включено'} · ${hearText}`,
+        ocMsg(`Ботов запущено: ${launched.length}${failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error)}`).join('; ')}` : ''} · ${$('ocMode').value === 'empty' ? '👻 пустые боты видны в списке чата и молчат (зрителями не считаются)' : $('ocMode').value === 'noai' ? '👁 зрение выкл. (нужен ИИ)' : '👁 зрение включено'} · ${hearText}`,
             launched.length === 0);
         $('ocStatus').innerHTML = `⚡ Работают боты: <b>${launched.map((r) => escapeHtml(r.label)).join(', ') || '—'}</b> · ` +
             `кадр: ${data.frame ? `${escapeHtml(data.frame.source || 'кадр')} — боты видят стрим 👁` : 'возьмётся сам с Twitch, когда канал в эфире'} · ${hearText}.` +

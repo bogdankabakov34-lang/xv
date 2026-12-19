@@ -134,6 +134,14 @@ class AiChatBot {
             lastError: this.lastError || '',
             label: this.label || undefined,
             emptyMode: this.isEmptyMode(),
+            mode: this.currentMode(),
+            // Видимость на Twitch: подключённый бот виден в списке «Пользователи в чате»
+            // (IRC JOIN), но зрителем НЕ считается — счётчик зрителей под плеером
+            // считает только тех, у кого открыто видео.
+            presence: {
+                inChatList: this.state === 'running',
+                countsAsViewer: false,
+            },
             frame: this.shared?.frame
                 ? { source: this.shared.frame.source || 'кадр', ts: this.shared.frame.ts || null }
                 : this.frame ? { source: this.frame.source || 'кадр', ts: this.frame.ts || null } : null,
@@ -197,6 +205,15 @@ class AiChatBot {
         } catch {
             return Boolean(cfg && cfg.emptyMode);
         }
+    }
+
+    /** Режим бота для интерфейса: 'empty' | 'templates' (без ИИ) | 'ai'. */
+    currentMode(cfg) {
+        if (this.isEmptyMode(cfg)) return 'empty';
+        try {
+            const c = cfg || (this.getConfig && this.getConfig());
+            return c && c.aiEnabled === false ? 'templates' : 'ai';
+        } catch { return 'ai'; }
     }
 
     async start() {
