@@ -358,6 +358,7 @@ function collectAiConfig() {
         allowLinks: $('aiAllowLinks').checked,
         aiEnabled: $('aiEnabledMain')?.checked !== false,
         emptyMode: $('aiEmptyMain')?.checked === true,
+        anonymous: $('aiAnonymousMain')?.checked === true,
         autoComment: $('aiAutoComment').checked,
         answerMentions: $('aiAnswer').checked,
         welcome: $('aiWelcome').checked,
@@ -392,6 +393,7 @@ function applyAiConfig(cfg) {
     $('aiAllowLinks').checked = Boolean(cfg.allowLinks);
     $('aiEnabledMain').checked = cfg.aiEnabled !== false;
     $('aiEmptyMain').checked = cfg.emptyMode === true;
+    $('aiAnonymousMain').checked = cfg.anonymous === true;
     $('aiAutoComment').checked = cfg.autoComment !== false;
     $('aiAnswer').checked = cfg.answerMentions !== false;
     $('aiWelcome').checked = Boolean(cfg.welcome);
@@ -416,10 +418,10 @@ function renderAiStatus(data) {
     $('startAiBtn').disabled = bot.state === 'running' || bot.state === 'starting';
     $('stopAiBtn').disabled = bot.state === 'stopped';
     $('aiStatus').innerHTML =
-        `ИИ: <b>${conf.emptyMode ? '👻 пустой бот — молча в чате' : conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
+        `ИИ: <b>${conf.anonymous ? '🕵️ анонимный слушатель — без токена, невидимо' : conf.emptyMode ? '👻 пустой бот — молча в чате' : conf.aiEnabled === false ? '🚫 выключен — шаблоны без ключа' : conf.aiReady ? '✅ настроен' : '⚠️ не настроен'}</b> (${escapeHtml(conf.provider || '—')}, модель ${escapeHtml(conf.model || '—')}) · ` +
         `Twitch-бот: <b>${conf.twitchBotReady ? '✅ готов' : '⚠️ нет токена/ника'}</b> · ` +
         `Helix (для OAuth): <b>${data.configured?.helixConfigured || conf.helixConfigured ? '✅' : '⚠️ нет CLIENT_ID/SECRET в .env'}</b>` +
-        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}<br>👥 Виден в списке «Пользователи в чате» на Twitch · зрителем 👁 <b>не считается</b> · viewbotting: <b>false</b>${(bot.mode === 'empty' || conf.emptyMode) ? ' · 👻 пустой бот — только присутствует, ничего не пишет' : ''}` : '') +
+        (bot.state === 'running' ? `<br>Бот <b>${escapeHtml(bot.botUsername || '')}</b> в чате #${escapeHtml(bot.channel || '')}, сообщений отправлено: ${bot.messagesSent}${bot.isLive === null ? '' : bot.isLive ? ' · канал в эфире 🔴' : ' · канал офлайн'}<br>${(bot.mode === 'anonymous' || conf.anonymous) ? '🕵️ Анонимный слушатель: в списке «Пользователи в чате» НЕ отображается (там только залогиненные аккаунты), только читает чат' : '👥 Виден в списке «Пользователи в чате» на Twitch'} · зрителем 👁 <b>не считается</b> · viewbotting: <b>false</b>${(bot.mode === 'empty' || conf.emptyMode) && bot.mode !== 'anonymous' ? ' · 👻 пустой бот — только присутствует, ничего не пишет' : ''}` : '') +
         (bot.lastError ? `<br><span class="err">Последняя ошибка: ${escapeHtml(bot.lastError)}</span>` : '');
 }
 
@@ -587,6 +589,7 @@ function slotCardHtml(s) {
         <span data-slot-badge>${slotStateBadge('stopped')}</span>
         <span style="flex:1"></span>
         <button type="button" data-action="start">▶️ Этот бот</button>
+        <button type="button" data-action="oauth">🔐 Через Twitch-OAuth…</button>
         <button type="button" data-action="stop">⏹ Стоп</button>
         <button type="button" data-action="delete">🗑 Убрать</button>
       </div>
@@ -617,6 +620,7 @@ function slotCardHtml(s) {
         ${chk('answerMentions', s.answerMentions !== false)} Отвечать на обращения к нему</label>
         ${chk('aiEnabled', s.aiEnabled !== false)} 🤖 ИИ включён (выкл — шаблоны без ключа)</label>
         ${chk('emptyMode', s.emptyMode === true)} 👻 Пустой бот — просто есть в чате, ничего не пишет</label>
+        ${chk('anonymous', s.anonymous === true)} 🕵️ Анонимный слушатель без токена (невидимо, только читает)</label>
         ${chk('welcome', s.welcome)} Приветствовать новых (от команды — только один раз)</label>
         ${chk('visionEnabled', s.visionEnabled)} 👁 Зрение: комментировать кадры</label>
         ${chk('onlyWhenLive', s.onlyWhenLive !== false)} Только когда канал в эфире</label>
@@ -647,6 +651,7 @@ function collectSlot(card) {
         welcome: f('welcome')?.checked || false,
         aiEnabled: f('aiEnabled')?.checked !== false,
         emptyMode: f('emptyMode')?.checked === true,
+        anonymous: f('anonymous')?.checked === true,
         visionEnabled: f('visionEnabled')?.checked || false,
         onlyWhenLive: f('onlyWhenLive')?.checked !== false,
     };
@@ -684,6 +689,7 @@ function applyTeamGlobal(g) {
     clearSttApiKey = false;
 }
 function botModeLabel(st) {
+    if (st.anonymous || st.mode === 'anonymous') return '🕵️ анонимный слушатель — без токена, невидимо';
     if (st.emptyMode || st.mode === 'empty') return '👻 пустой — просто виден в чате, молчит';
     if (st.mode === 'templates') return '🚫 без ИИ — шаблоны';
     return '🤖 с ИИ';
@@ -700,7 +706,7 @@ function renderStreamPresence(list) {
     }
     el.innerHTML = rows.map((p) => {
         const name = escapeHtml(p.botUsername || p.label || p.id);
-        const mode = p.mode === 'empty' ? '👻 пустой' : p.mode === 'templates' ? '🚫 без ИИ' : '🤖 с ИИ';
+        const mode = p.mode === 'anonymous' ? '🕵️ анонимный (невидимо)' : p.mode === 'empty' ? '👻 пустой' : p.mode === 'templates' ? '🚫 без ИИ' : '🤖 с ИИ';
         const st = p.state === 'running'
             ? `в чате с ${p.startedAt ? new Date(p.startedAt).toLocaleTimeString('ru-RU') : '…'}`
             : p.state === 'starting' ? 'подключается…' : `не в чате (${escapeHtml(p.state || 'stopped')})`;
@@ -729,7 +735,7 @@ function updateSlotStatuses(statuses) {
         pl.innerHTML = rows.length ? rows.map((st) => {
             const name = escapeHtml(st.botUsername || st.label || st.id);
             const since = st.startedAt ? ` с ${new Date(st.startedAt).toLocaleTimeString('ru-RU')}` : '';
-            if (st.state === 'running') return `<div>👥 <b>${name}</b> — виден в списке чата Twitch${since} · зритель: <b>нет</b> · viewbotting: <b>false</b> · ${botModeLabel(st)} · сообщений отправлено: ${st.messagesSent || 0}</div>`;
+            if (st.state === 'running') return (st.mode === 'anonymous' || st.anonymous) ? `<div>🕵️ <b>${name}</b> — анонимно слушает чат${since} (в списке пользователей Twitch не отображается) · зритель: <b>нет</b> · viewbotting: <b>false</b> · сообщений: 0</div>` : `<div>👥 <b>${name}</b> — виден в списке чата Twitch${since} · зритель: <b>нет</b> · viewbotting: <b>false</b> · ${botModeLabel(st)} · сообщений отправлено: ${st.messagesSent || 0}</div>`;
             if (st.state === 'starting') return `<div>… <b>${name}</b> — подключается к чату…</div>`;
             return `<div>· <b>${name}</b> — не в чате (${escapeHtml(st.state || 'stopped')})</div>`;
         }).join('') : 'Боты появятся здесь, когда подключатся к чату.';
@@ -841,6 +847,13 @@ $('slotsContainer').addEventListener('click', async (e) => {
             const data = await aiPost('/api/ai/team/start', { slot: collectSlot(freshCard) });
             teamMsg('Слот запускается — смотрите лог блока 8 👀');
             pollTeam(); pollAiLogs();
+        } else if (btn.dataset.action === 'oauth') {
+            teamMsg('Сохраняю слот и запрашиваю ссылку авторизации Twitch…');
+            await saveTeam(false);
+            const data = await (await fetch(`/api/ai/oauth/start?slot=${encodeURIComponent(id)}`)).json();
+            if (!data.url) throw new Error(data.error || 'Не удалось получить OAuth-ссылку');
+            teamMsg('В новом окне войдите аккаунтом этого бота — токен и ник подставятся в слот сами, вводить руками ничего не нужно.');
+            window.open(data.url, '_blank', 'width=640,height=720');
         } else if (btn.dataset.action === 'stop') {
             await aiPost('/api/ai/team/stop', { id });
             teamMsg('Слот остановлен.');
@@ -1061,21 +1074,22 @@ $('qjStartBtn')?.addEventListener('click', async () => {
             config: {
                 ...mainCfg,
                 channel: login,
-                autoComment: mode !== 'empty',
-                answerMentions: mode !== 'empty',
+                autoComment: mode !== 'empty' && mode !== 'anonymous',
+                answerMentions: mode !== 'empty' && mode !== 'anonymous',
                 aiEnabled: mode === 'ai',
                 emptyMode: mode === 'empty',
+                anonymous: mode === 'anonymous',
                 visionEnabled: mode === 'ai',
                 visionIntervalSec: 120,
                 onlyWhenLive: true,
             },
-            global: { ...collectTeamPayload().global, visionEnabled: mode === 'ai', hearAutoReact: mode !== 'empty' },
+            global: { ...collectTeamPayload().global, visionEnabled: mode === 'ai', hearAutoReact: mode !== 'empty' && mode !== 'anonymous' },
         });
         const launched = (data.results || []).filter((r) => r.ok);
         const failed = (data.results || []).filter((r) => !r.ok && !r.skipped);
         qjMsg(`В чате #${escapeHtml(login)} стартовало ботов: ${launched.length}` +
             (failed.length ? ` · не стартовали: ${failed.map((r) => `${escapeHtml(r.label)} — ${escapeHtml(r.error || 'нет токена')}`).join('; ')}` : '') +
-            `${clampedNote} · видны в списке чата Twitch, зрителями не считаются (countsAsViewer: false · viewbotting: false). Кто сейчас в чате — в блоке 1 под трансляцией и в блоке 9.`,
+            `${clampedNote} · ${mode === 'anonymous' ? 'подключены анонимно и невидимо — только читают чат, зрителями не считаются' : 'видны в списке чата Twitch, зрителями не считаются'} (countsAsViewer: false · viewbotting: false). Кто сейчас в чате — в блоке 1 под трансляцией и в блоке 9.`,
             launched.length === 0);
         loadAiStatus(); loadTeam(); pollTeam();
     } catch (err) {

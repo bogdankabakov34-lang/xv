@@ -134,16 +134,18 @@ class AiChatBot {
             lastError: this.lastError || '',
             label: this.label || undefined,
             emptyMode: this.isEmptyMode(),
+            anonymous: this.isAnonymousMode(),
             mode: this.currentMode(),
             // Видимость на Twitch: подключённый бот виден в списке «Пользователи в чате»
             // (IRC JOIN), но зрителем НЕ считается — счётчик зрителей под плеером
             // считает только тех, у кого открыто видео.
+            // Анонимный justinfan в «Пользователи в чате» не входит — там только залогиненные.
             // viewbotting=false: программа никогда не имитирует просмотр видео.
             // Twitch это поле не читает (такого API нет) — флаг фиксирует заявленный
             // режим в нашем статусе и логах; соответствие правилам — поведением:
             // только IRC-чат, никакого плейбека и имитации просмотров.
             presence: {
-                inChatList: this.state === 'running',
+                inChatList: this.state === 'running' && !this.isAnonymousMode(),
                 countsAsViewer: false,
                 viewbotting: false,
             },
@@ -212,8 +214,18 @@ class AiChatBot {
         }
     }
 
-    /** Режим бота для интерфейса: 'empty' | 'templates' (без ИИ) | 'ai'. */
+    /** Анонимный слушатель: justinfan-подключение без токена и аккаунта (только чтение). */
+    isAnonymousMode(cfg) {
+        try {
+            return Boolean((cfg && cfg.anonymous) || (this.getConfig && this.getConfig().anonymous));
+        } catch {
+            return Boolean(cfg && cfg.anonymous);
+        }
+    }
+
+    /** Режим бота для интерфейса: 'anonymous' | 'empty' | 'templates' (без ИИ) | 'ai'. */
     currentMode(cfg) {
+        if (this.isAnonymousMode(cfg)) return 'anonymous';
         if (this.isEmptyMode(cfg)) return 'empty';
         try {
             const c = cfg || (this.getConfig && this.getConfig());
@@ -226,20 +238,28 @@ class AiChatBot {
         const botUsername = String(cfg.botUsername || '').trim().toLowerCase();
         const channelLogin = String(cfg.channel || '').trim().toLowerCase().replace(/^#/, '').replace(/^@/, '');
         const tokenRaw = String(cfg.botToken || '').trim();
-        if (!/^[a-z0-9_]{3,25}$/.test(botUsername)) throw new Error('Укажите ник бота (отдельный Twitch-аккаунт, например канал_ai)');
+        const anonymous = this.isAnonymousMode(cfg);
         if (!/^[a-z0-9_]{3,25}$/.test(channelLogin)) throw new Error('Укажите канал (ваш ник стримера)');
-        if (!tokenRaw) throw new Error('Нужен OAuth-токен бота (scope chat:read, chat:edit) — см. инструкцию ниже или подключите через OAuth-кнопку');
-        if (botUsername === channelLogin) throw new Error('Бот не может быть самим каналом: заведите отдельный аккаунт, например канал_ai');
-        if (!/bot|ai|_ai|helper|ассист/i.test(botUsername)) {
+        if (!anonymous) {
+            if (!/^[a-z0-9_]{3,25}$/.test(botUsername)) throw new Error('Укажите ник бота (отдельный Twitch-аккаунт, например канал_ai) — или включите анонимного слушателя: ему токен не нужен');
+            if (!tokenRaw) throw new Error('Нужен OAuth-токен бота (scope chat:read, chat:edit) — подключите через кнопку Twitch-OAuth в карточке слота (без ручного ввода) или включите анонимный режим');
+            if (botUsername === channelLogin) throw new Error('Бот не может быть самим каналом: заведите отдельный аккаунт, например канал_ai');
+        }
+        if (!anonymous && !/bot|ai|_ai|helper|ассист/i.test(botUsername)) {
             this.log('warn', `Ник бота «${botUsername}» не содержит bot/ai — зрители должны понимать, что это ИИ. Рекомендуем ник вида ${channelLogin}_ai`);
         }
-        if (this.isEmptyMode(cfg)) {
+        if (!anonymous && this.isEmptyMode(cfg)) {
             this.log('info', `Пустой бот ${botUsername} 👻: просто присутствую в чате #${channelLogin} и ничего не пишу — нужен только этот токен, ключ ИИ не требуется`);
+        }
+        if (anonymous) {
+            this.log('info', `Анонимный слушатель 🕵️: подключаюсь к чату #${channelLogin} без токена и аккаунта — только читаю; в списке «Пользователи в чате» не отображаюсь, писать не могу и зрителем не считается`);
         }
         this.log('info', 'viewbotting=false: подключён только к чату, видео не воспроизвожу, зрителей не накручиваю');
         if (this.state === 'running' || this.state === 'starting') throw new Error('Бот уже запущен');
         this.shouldRun = true;
-        this.botUsername = botUsername;
+        this.botUsername = anonymous
+            ? (/^justinfan\d+$/i.test(this.botUsername) ? this.botUsername : `justinfan${10000 + Math.floor(Math.random() * 89999)}`)
+            : botUsername;
         this.channelLogin = channelLogin;
         this.state = 'starting';
         this.messagesSent = 0;
@@ -263,7 +283,7 @@ class AiChatBot {
         };
         ws.addEventListener('open', () => {
             ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
-            ws.send(`PASS oauth:${token}`);
+            ws.send(this.isAnonymousMode(cfg) ? 'PASS SCHMOOPIIE' : `PASS oauth:${token}`);
             ws.send(`NICK ${this.botUsername}`);
             ws.send(`JOIN #${this.channelLogin}`);
             this.log('info', `PASS/NICK/JOIN отправлены каналу #${this.channelLogin}`);
@@ -314,7 +334,7 @@ class AiChatBot {
             try {
                 const freshCfg = this.getConfig();
                 await this.refreshChannelInfo();
-                if (freshCfg.emptyMode) return; // пустой бот: ни зрения, ни автокомментариев — просто есть в чате
+                if (freshCfg.emptyMode || freshCfg.anonymous) return; // пустой/анонимный бот: ни зрения, ни автокомментариев
                 // 👁 Зрение: раз в visionIntervalSec берём кадр (свежий загруженный
                 // или с Twitch) и комментируем, только если картинка изменилась.
                 const globalCfg = this.shared?.getGlobal ? this.shared.getGlobal() : {};
@@ -371,12 +391,13 @@ class AiChatBot {
                 this.state = 'running';
                 this.startedAt = new Date().toISOString();
                 this.reconnectAttempts = 0;
-                const emptyBot = this.isEmptyMode(cfg);
-                this.log('ok', `Бот ${this.botUsername} в чате #${this.channelLogin} ✅${emptyBot ? ' (пустой бот — просто присутствую, ничего не пишу 👻)' : ''}`);
+                const anonBot = this.isAnonymousMode(cfg);
+                const emptyBot = this.isEmptyMode(cfg) || anonBot;
+                this.log('ok', `Бот ${this.botUsername} в чате #${this.channelLogin} ✅${anonBot ? ' (анонимный слушатель — невидимо, только читаю 🕵️)' : emptyBot ? ' (пустой бот — просто присутствую, ничего не пишу 👻)' : ''}`);
                 // Прозрачное представление — обязательный первый шаг.
                 // У команды из нескольких ботов представление показывает только первый (не 10 одинаковых в чат).
                 if (emptyBot) {
-                    this.log('info', 'Пустой бот: без сообщения-представления — просто присутствую в чате 👻');
+                    this.log('info', 'Без сообщения-представления: просто присутствую в чате 👻🕵️');
                 } else if (this.shared && this.shared.introClaimed && this.shared.introClaimed !== this.botUsername) {
                     this.log('info', 'Без отдельного сообщения-представления: в чате уже представлялся другой бот команды');
                 } else {
@@ -409,8 +430,8 @@ class AiChatBot {
 
         // Сообщения других ботов команды не триггерят приветствия/ответы (защита от bot-to-bot петель)
         if (this.shared?.botUsernames?.has(user)) return;
-        // Пустой бот чат видит (для контекста), но не приветствует, не отвечает и на !aiinfo не реагирует
-        if (this.isEmptyMode(cfg)) return;
+        // Пустой и анонимный боты чат видят (для контекста), но не приветствуют, не отвечают и на !aiinfo не реагируют
+        if (this.isEmptyMode(cfg) || this.isAnonymousMode(cfg)) return;
 
         const isNew = !this.seenUsers.has(user);
         if (isNew) {
@@ -451,6 +472,7 @@ class AiChatBot {
     }
 
     rawSend(text) {
+        if (this.isAnonymousMode()) { this.log('warn', 'Анонимный слушатель писать не может (нет аккаунта) — отправка пропущена'); return; }
         if (!this.ws || this.ws.readyState !== 1) throw new Error('Чат не подключён');
         const clean = String(text).replace(/[\r\n]+/g, ' ').slice(0, 500);
         this.ws.send(`PRIVMSG #${this.channelLogin} :${clean}`);
@@ -476,7 +498,7 @@ class AiChatBot {
     }
 
     async _aiSayNow(cfg, task, reason = '') {
-        if (this.isEmptyMode(cfg)) return null; // пустой бот молчит всегда 👻
+        if (this.isEmptyMode(cfg) || this.isAnonymousMode(cfg)) return null; // пустой и анонимный боты молчат всегда
         if (this.shared && !task.force) {
             const globalCfg = this.shared.getGlobal ? this.shared.getGlobal() : {};
             const globalIntervalMs = Math.max(15, +globalCfg.intervalSec || 45) * 1000;
@@ -510,7 +532,7 @@ class AiChatBot {
 
     /** Превью без отправки (для кнопки «проверить ИИ» в интерфейсе). */
     async preview(cfg, task) {
-        if (this.isEmptyMode(cfg)) return null; // пустой бот ничего не генерирует
+        if (this.isEmptyMode(cfg) || this.isAnonymousMode(cfg)) return null; // пустой/анонимный бот ничего не генерирует
         if (!this.channelLogin && cfg.channel) { this.channelLogin = String(cfg.channel).toLowerCase(); }
         await this.refreshChannelInfo(true);
         const ctx = this.buildContext(cfg);

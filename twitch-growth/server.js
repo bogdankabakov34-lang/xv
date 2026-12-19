@@ -436,6 +436,7 @@ function defaultAiConfig() {
         allowLinks: false,
         aiEnabled: true, // false = бот работает по шаблонам без ИИ и без API-ключа (noai.js)
         emptyMode: false, // true = пустой бот: просто присутствует в чате и ничего не пишет 👻
+        anonymous: false, // true = анонимный justinfan-слушатель без токена (невидимо, только читает) 🕵️
         autoComment: true,
         answerMentions: true,
         welcome: false,
@@ -528,7 +529,7 @@ function mergeAiConfig(incoming = {}, base = aiConfig) {
     if (typeof src.autoIntervalSec !== 'undefined') next.autoIntervalSec = Math.round(clampNum(src.autoIntervalSec, 60, 1800, 300));
     if (typeof src.silenceSec !== 'undefined') next.silenceSec = Math.round(clampNum(src.silenceSec, 30, 1800, 180));
     if (typeof src.visionIntervalSec !== 'undefined') next.visionIntervalSec = Math.round(clampNum(src.visionIntervalSec, 30, 900, 120));
-    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled', 'aiEnabled', 'emptyMode']) {
+    for (const k of ['allowLinks', 'autoComment', 'answerMentions', 'welcome', 'onlyWhenLive', 'visionEnabled', 'aiEnabled', 'emptyMode', 'anonymous']) {
         if (typeof src[k] === 'boolean') next[k] = src[k];
     }
     // Бот и канал — логины Twitch
@@ -766,6 +767,7 @@ function aiConfiguredInfo() {
         aiReady,
         aiEnabled: aiConfig.aiEnabled !== false,
         emptyMode: aiConfig.emptyMode === true,
+        anonymous: aiConfig.anonymous === true,
         provider: aiConfig.provider,
         model: aiConfig.model,
         twitchBotReady: Boolean(aiConfig.botUsername && aiConfig.botToken),
@@ -883,6 +885,7 @@ function presenceList() {
             state: st.state,
             mode: st.mode || 'ai',
             inChatList: Boolean(st.presence && st.presence.inChatList),
+            anonymous: Boolean(st.anonymous),
             countsAsViewer: false,
             viewbotting: false,
             messagesSent: st.messagesSent || 0,
@@ -926,6 +929,7 @@ async function handleTeamConfigPost(req, res) {
 }
 
 function assertTransparentBotName(slot) {
+    if (slot.anonymous) return; // justinfan-слушатель: аккаунта нет, ник случайный, в чате невидим
     const u = slot.botUsername || '';
     if (u && !/bot|ai|helper|ассист/i.test(u)) {
         throw new Error(`Ник бота «${u}» не содержит bot/ai: зрители должны понимать, что это ИИ. Назовите аккаунт, например, ${slot.channel || 'канал'}_ai`);
@@ -1095,11 +1099,13 @@ function handleAiOAuthStart(req, res, url) {
     if (!CLIENT_ID || !CLIENT_SECRET) {
         return sendJson(res, 400, { error: 'OAuth требует TWITCH_CLIENT_ID и TWITCH_CLIENT_SECRET в twitch-growth/.env (см. README, раздел про ИИ). Либо вставьте токен бота вручную.' });
     }
+    const slotId = url.searchParams.get('slot') || '';
+    if (slotId && !slotById(slotId)) return sendJson(res, 400, { error: 'Слот не найден — обновите страницу и начните подключение заново.' });
     const host = req.headers.host || `localhost:${PORT}`;
     const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
     const redirectUri = `${proto}://${host}/api/ai/oauth/callback`;
     const state = crypto.randomBytes(18).toString('hex');
-    oauthStates.set(state, { redirectUri, expires: Date.now() + 10 * 60 * 1000 });
+    oauthStates.set(state, { redirectUri, slotId: slotId || null, expires: Date.now() + 10 * 60 * 1000 });
     for (const [k, v] of oauthStates) if (v.expires < Date.now()) oauthStates.delete(k);
     const u = new URL('https://id.twitch.tv/oauth2/authorize');
     u.searchParams.set('client_id', CLIENT_ID);
@@ -1135,19 +1141,33 @@ async function handleAiOAuthCallback(req, res, url) {
         });
         const data = await r.json().catch(() => ({}));
         if (!r.ok || !data.access_token) return fail(`обмен кода на токен не удался (${r.status})`);
-        aiConfig = mergeAiConfig({ botToken: data.access_token });
         // Узнаём логин бота, чтобы подставить botUsername автоматически
+        let login = '';
         try {
             const v = await fetch('https://id.twitch.tv/oauth2/validate', {
                 headers: { Authorization: `OAuth ${data.access_token}` },
                 signal: AbortSignal.timeout(10000),
             });
             const vd = await v.json().catch(() => ({}));
-            if (vd.login) aiConfig = mergeAiConfig({ botUsername: vd.login });
+            if (vd.login) login = vd.login;
         } catch {}
-        saveAiConfig();
-        aiLog('ok', `Twitch-бот подключён через OAuth (аккаунт: ${aiConfig.botUsername || 'неизвестен'})`);
-        res.writeHead(302, { Location: '/?ai_oauth=ok#ai' });
+        const targetSlot = saved.slotId ? slotById(saved.slotId) : null;
+        if (targetSlot) {
+            // Подключение конкретного слота без ручного ввода токена
+            targetSlot.botToken = data.access_token;
+            if (login) targetSlot.botUsername = login;
+            targetSlot.anonymous = false; // авторизованный аккаунт — больше не аноним
+            if (teamState.slots[0] && targetSlot.id === teamState.slots[0].id) aiConfig = targetSlot;
+            saveAiConfig();
+            aiLog('ok', `Слот «${targetSlot.label}» подключён через Twitch-OAuth — токен подставлен автоматически (аккаунт: ${targetSlot.botUsername || login || 'неизвестен'})`);
+            res.writeHead(302, { Location: '/?ai_oauth=ok#team' });
+        } else {
+            aiConfig = mergeAiConfig({ botToken: data.access_token });
+            if (login) aiConfig = mergeAiConfig({ botUsername: login });
+            saveAiConfig();
+            aiLog('ok', `Twitch-бот подключён через OAuth (аккаунт: ${aiConfig.botUsername || 'неизвестен'})`);
+            res.writeHead(302, { Location: '/?ai_oauth=ok#ai' });
+        }
         res.end();
     } catch (e) { return fail(e.message); }
 }
@@ -1202,25 +1222,25 @@ function ensureAutoSlots(total) {
             persona: tpl.persona,
             enabled: true,
             provider: main.provider, baseUrl: main.baseUrl, model: main.model, apiKey: main.apiKey,
-            temperature: main.temperature, aiEnabled: main.aiEnabled !== false, emptyMode: main.emptyMode === true, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
+            temperature: main.temperature, aiEnabled: main.aiEnabled !== false, emptyMode: main.emptyMode === true, anonymous: main.anonymous === true, sttBaseUrl: main.sttBaseUrl, sttModel: main.sttModel, sttApiKey: main.sttApiKey,
             contextText: main.contextText, stopWords: main.stopWords,
             channel,
             botUsername: channel ? `${channel}_ai${idx + 1}`.slice(0, 25) : '',
             botToken: '',
-            autoComment: main.emptyMode === true ? false : tpl.autoComment,
-            answerMentions: main.emptyMode !== true, welcome: main.emptyMode === true ? false : tpl.welcome,
-            visionEnabled: tpl.visionEnabled && main.aiEnabled !== false && main.emptyMode !== true, visionIntervalSec: 120, onlyWhenLive: true,
+            autoComment: (main.emptyMode === true || main.anonymous === true) ? false : tpl.autoComment,
+            answerMentions: main.emptyMode !== true && main.anonymous !== true, welcome: (main.emptyMode === true || main.anonymous === true) ? false : tpl.welcome,
+            visionEnabled: tpl.visionEnabled && main.aiEnabled !== false && main.emptyMode !== true && main.anonymous !== true, visionIntervalSec: 120, onlyWhenLive: true,
         };
         teamState.slots.push(slot);
         created.push(slot);
         aiLog('info', `Автосоздан слот «${slot.label}» (${slot.role}): настройки ИИ скопированы с главного, смотрит общий стрим. Осталось вписать его OAuth-токен в карточке блока 9.`);
     }
     if (created.length) {
-        teamState.global.visionEnabled = main.aiEnabled !== false && main.emptyMode !== true;
-        teamState.global.hearAutoReact = main.emptyMode !== true;
+        teamState.global.visionEnabled = main.aiEnabled !== false && main.emptyMode !== true && main.anonymous !== true;
+        teamState.global.hearAutoReact = main.emptyMode !== true && main.anonymous !== true;
         syncSharedBotUsernames();
         saveAiConfig();
-        if (main.aiEnabled !== false && main.emptyMode !== true) captureFrameInBackground(main.channel);
+        if (main.aiEnabled !== false && main.emptyMode !== true && main.anonymous !== true) captureFrameInBackground(main.channel);
     }
     return created;
 }
@@ -1248,7 +1268,8 @@ async function handleAiOneClick(req, res) {
         }
         if (body.global) saveTeamFromBody({ global: body.global });
         aiConfig = teamState.slots[0];
-        const empty = aiConfig.emptyMode === true;
+        const anonymous = aiConfig.anonymous === true;
+        const empty = aiConfig.emptyMode === true || anonymous;
         const noAi = empty || aiConfig.aiEnabled === false;
         // Главный бот: комментирует и видит (если не пустой и включён ИИ); пустой — просто присутствует
         aiConfig.autoComment = !empty;
@@ -1273,8 +1294,8 @@ async function handleAiOneClick(req, res) {
         const results = [];
         for (const slot of teamState.slots) {
             if (slot.enabled === false) { results.push({ id: slot.id, label: slot.label, ok: false, skipped: true, error: 'Слот выключен в команде' }); continue; }
-            if (!slot.botUsername || !slot.botToken) {
-                results.push({ id: slot.id, label: slot.label, ok: false, error: 'Нужен OAuth-токен этого бота — впишите в карточке блока 9' });
+            if (!slot.anonymous && (!slot.botUsername || !slot.botToken)) {
+                results.push({ id: slot.id, label: slot.label, ok: false, error: 'Нужен OAuth-токен этого бота — подключите кнопкой Twitch-OAuth в карточке блока 9 (токен впишется сам) или включите анонимный режим' });
                 continue;
             }
             try {

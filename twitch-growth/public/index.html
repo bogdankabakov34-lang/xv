@@ -34,6 +34,7 @@
       <label>Режим
         <select id="qjMode">
           <option value="empty" selected>👻 Пустой — сразу в чат и молчит</option>
+          <option value="anonymous">🕵️ Анонимный — без токена, сразу слушает (невидимо)</option>
           <option value="noai">🚫 Без ИИ — по шаблонам</option>
           <option value="ai">🤖 С ИИ — комментирует и видит</option>
         </select>
@@ -265,6 +266,7 @@
     <div class="toggles">
       <label class="check"><input type="checkbox" id="aiEnabledMain" checked> 🤖 ИИ включён (выключить — бот будет работать по шаблонам без API-ключа)</label>
       <label class="check"><input type="checkbox" id="aiEmptyMain"> 👻 Пустой бот — просто присутствует в чате и ничего не пишет (нужен только токен)</label>
+      <label class="check"><input type="checkbox" id="aiAnonymousMain"> 🕵️ Анонимный слушатель — без токена и ника: сразу в чат, но невидимо (в списке чата нет, писать не может)</label>
       <label class="check"><input type="checkbox" id="aiAutoComment" checked> Автокомментарии по ходу стрима (когда чат молчит / по расписанию)</label>
       <label class="check"><input type="checkbox" id="aiAnswer" checked> Отвечать, когда к нему обращаются (<code>@ник_бота вопрос</code> или <code>!ai вопрос</code>)</label>
       <label class="check"><input type="checkbox" id="aiWelcome"> Приветствовать новых зрителей (один раз, с лимитом)</label>
