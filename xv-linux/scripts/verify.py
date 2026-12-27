@@ -54,6 +54,7 @@ FORBIDDEN_PREFIXES = (
 REQUIRED_FILES = [
     "auto/config", "auto/build", "auto/clean",
     "config/package-lists/xv.list.chroot",
+    "config/archives/xv-security.list.chroot",
     "config/hooks/live/0100-size-and-locales.hook.chroot",
     "config/hooks/live/0200-firefox-lowmem.hook.chroot",
     "config/hooks/live/0300-services-and-zram.hook.chroot",
@@ -144,7 +145,7 @@ def check_auto_config(text: str) -> list[str]:
         ("--architecture i386", "must be 32-bit i386"),
         ("--distribution bookworm", "base must be Debian bookworm"),
         ("--mode debian", "must build debian mode even on Ubuntu hosts (else security mirror becomes security.ubuntu.com)"),
-        ("deb.debian.org/debian-security", "security mirror must be explicit Debian, not derived from the Ubuntu build host"),
+        ("--security false", "live-build security suite template (<dist>/updates) is gone in current Debian; security comes from config/archives"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
