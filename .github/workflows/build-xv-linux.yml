@@ -54,6 +54,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # Хвост лога аннотациями: их видно через GitHub API (check-run annotations),
+      # даже если сам файл лога недоступен для скачивания.
+      - name: Surface build log tail as annotations
+        if: failure()
+        run: |
+          if [ -s xv-build.log ]; then
+            tail -n 40 xv-build.log | sed 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=XV build log::${line}"
+            done
+          else
+            echo "::error title=XV build log::xv-build.log is empty or missing"
+          fi
+
       - name: Report ISO size
         working-directory: xv-linux
         run: |
