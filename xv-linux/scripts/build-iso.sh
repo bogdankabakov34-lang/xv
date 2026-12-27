@@ -72,6 +72,21 @@ stage_isolinux_host() {
 }
 stage_isolinux_host
 
+# TEMP-DEBUG (убрать после диагностики): дамп стоковых noble-скриптов live-build
+{
+echo "=====DEBUG lb_binary_syslinux====="
+cat /usr/lib/live/build/lb_binary_syslinux 2>&1
+echo "=====DEBUG lb_chroot_hooks====="
+cat /usr/lib/live/build/lb_chroot_hooks 2>&1
+echo "=====DEBUG templates====="
+ls -laR /usr/share/live/build/bootloaders/ 2>&1 | head -80
+ls -la /usr/lib/live/build/bootloaders/ 2>&1 | head -20
+echo "=====DEBUG workspace====="
+ls -la config/hooks/live/ config/bootloaders/ config/bootloaders/syslinux/ 2>&1
+echo "=====DEBUG END====="
+}
+exit 1
+
 # Чистый старт: убрать следы прошлой сборки, которые могли остаться от lb.
 ./auto/clean >/dev/null 2>&1 || true
 rm -f live-image-*.iso live-image-*.iso.sha256
