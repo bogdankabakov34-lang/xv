@@ -1,0 +1,12 @@
+label live-@FLAVOUR@
+	menu label ^XV Linux 1.0 "Volga" - live (@FLAVOUR@)
+	menu default
+	linux @KERNEL@
+	initrd @INITRD@
+	append boot=live @LB_BOOTAPPEND_LIVE@
+
+label live-failsafe-@FLAVOUR@
+	menu label XV Linux 1.0 "Volga" - live failsafe (@FLAVOUR@)
+	linux @KERNEL@
+	initrd @INITRD@
+	append boot=live @LB_BOOTAPPEND_FAILSAFE@

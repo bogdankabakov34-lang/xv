@@ -1,29 +1,18 @@
 #!/bin/sh
-# XV Linux: Ubuntu-версия lb_binary_syslinux копирует isolinux.bin/vesamenu.c32
-# из /root/isolinux. В Debian bookworm файлы лежат в /usr/lib/ISOLINUX/
-# (пакет isolinux) и /usr/lib/syslinux/modules/bios/ (пакет syslinux-common) —
-# стейджим их в /root/isolinux внутри chroot.
+# XV Linux: noble-вариант lb_binary_syslinux копирует шаблоны загрузчика
+# в chroot/root/isolinux и дереференцирует (cp -aL) символьные ссылки
+# ВНУТРИ chroot. Шаблоны noble содержат абсолютные ссылки:
+#   isolinux.bin -> /usr/lib/syslinux/isolinux.bin
+#   vesamenu.c32 -> /usr/lib/syslinux/vesamenu.c32
+# В Debian bookworm таких путей нет: isolinux.bin лежит в
+# /usr/lib/ISOLINUX/, а vesamenu.c32 — в /usr/lib/syslinux/modules/bios/.
+# Создаём недостающие пути в chroot, чтобы дереференцирование работало
+# (страховка к симлинкам из config/includes.chroot/usr/lib/syslinux/).
 set -e
 
-mkdir -p /root/isolinux
+mkdir -p /usr/lib/syslinux
+ln -sf /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/isolinux.bin
+ln -sf /usr/lib/syslinux/modules/bios/vesamenu.c32 /usr/lib/syslinux/vesamenu.c32
 
-stage_one() {
-	for d in /usr/lib/ISOLINUX /usr/lib/syslinux/modules/bios /usr/lib/syslinux /usr/share/syslinux; do
-		if [ -e "$d/$1" ]; then
-			cp -aL "$d/$1" /root/isolinux/ || true
-			return 0
-		fi
-	done
-	_f=$(find /usr/lib /usr/share -name "$1" 2>/dev/null | head -n 1)
-	[ -n "$_f" ] && cp -aL "$_f" /root/isolinux/ || true
-}
-
-stage_one isolinux.bin
-# Все BIOS-модули syslinux: vesamenu.c32, ldlinux.c32, libcom32.c32, libutil.c32, menu.c32 и т.д.
-for _f in /usr/lib/syslinux/modules/bios/*.c32; do
-	[ -e "$_f" ] || continue
-	cp -aL "$_f" /root/isolinux/ || true
-done
-
-echo "XV syslinux staging -> /root/isolinux:"
-ls -la /root/isolinux/ || true
+echo "XV syslinux symlink targets in chroot:"
+ls -la /usr/lib/syslinux/isolinux.bin /usr/lib/syslinux/vesamenu.c32 || true
