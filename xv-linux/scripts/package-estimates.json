@@ -67,7 +67,7 @@
   "synaptic": 8,
   "gparted": 25,
   "baobab": 8,
-  "gnome-disk-utility": 15,
+  "gnome-disk-utility": 6,
   "cups": 25,
   "cups-filters": 30,
   "foomatic-db-compressed-ppds": 55,
@@ -149,5 +149,7 @@
   "hunspell-ru": 2,
   "intel-microcode": 6,
   "apt-utils": 2,
-  "syslinux-common": 3
+  "syslinux-common": 3,
+  "extlinux": 1,
+  "conky": 3
 }

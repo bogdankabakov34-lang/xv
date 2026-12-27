@@ -208,7 +208,9 @@ partpath() {
 P1=$(partpath "$DISK" 1)
 P2=$(partpath "$DISK" 2)
 
-msgbox "Размечаю диск $DISK (MBR, корень ext4${SWAP_MB:+}). Следующий экран покажет ход копирования."
+swap_text="без swap-раздела"
+if [ "$SWAP_MB" -gt 0 ]; then swap_text="swap ${SWAP_MB} МБ"; fi
+msgbox "Размечаю диск $DISK (MBR): корень ext4, $swap_text. Следующий экран покажет ход копирования."
 
 parted -s "$DISK" mklabel msdos
 if [ "$SWAP_MB" -gt 0 ]; then
@@ -365,6 +367,11 @@ done
 [ -n "$mbr_bin" ] || die "Не нашёл MBR-запись Syslinux (mbr.bin), чтобы записать её в $DISK."
 dd if="$mbr_bin" of="$DISK" bs=440 count=1 conv=notrunc status=none
 
+KERNEL_FILE=$(basename "$(ls "$TARGET/boot/vmlinuz-"* 2>/dev/null | sort -V | tail -n 1)")
+INITRD_FILE=$(basename "$(ls "$TARGET/boot/initrd.img-"* 2>/dev/null | sort -V | tail -n 1)")
+[ -n "$KERNEL_FILE" ] && [ -n "$INITRD_FILE" ] || die "После распаковки не нашёл ядро/initrd в /boot — образ повреждён."
+RESUME_LINE=""
+[ -n "$SWAP_UUID" ] && RESUME_LINE="resume=UUID=$SWAP_UUID"
 cat > "$TARGET/boot/syslinux/syslinux.cfg" <<EOF
 DEFAULT xv
 PROMPT 0
@@ -373,9 +380,9 @@ MENU TITLE XV Linux 1.0
 
 LABEL xv
   MENU LABEL XV Linux
-  LINUX /vmlinuz
-  APPEND root=UUID=$ROOT_UUID ro quiet
-  INITRD /initrd.img
+  LINUX /boot/$KERNEL_FILE
+  APPEND root=UUID=$ROOT_UUID ro quiet $RESUME_LINE
+  INITRD /boot/$INITRD_FILE
 EOF
 
 sync

@@ -32,6 +32,7 @@ intel-microcode
 syslinux
 syslinux-utils
 syslinux-common
+extlinux
 apt-utils
 isolinux
 mbr
@@ -128,6 +129,7 @@ redshift-gtk
 # --- Браузер и почта ---
 firefox-esr
 claws-mail
+conky
 hunspell-ru
 hunspell-en-us
 
