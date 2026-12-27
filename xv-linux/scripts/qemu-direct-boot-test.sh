@@ -28,10 +28,10 @@ timeout --signal=KILL 420 qemu-system-i386 \
 	-smp 2 \
 	-kernel "$KERNEL" \
 	-initrd "$INITRD" \
-	-append "boot=live console=ttyS0,115200n8 username=live hostname=xv-linux" \
+	-append "boot=live console=ttyS0 username=live hostname=xv-linux" \
 	-drive file="$ISO",format=raw,if=ide,index=2,readonly=on \
 	-device e1000,netdev=net0 -netdev user,id=net0 \
-	-display none -serial "file:$LOG" -monitor none &
+	-display none -serial "file:$LOG" -monitor none 2>qemu-direct-stderr.log &
 QPID=$!
 
 result=""
@@ -54,6 +54,7 @@ kill "$QPID" 2>/dev/null
 wait "$QPID" 2>/dev/null
 
 cp "$LOG" qemu-direct-boot.log 2>/dev/null || true
+cat qemu-direct-stderr.log >> qemu-direct-boot.log 2>/dev/null || true
 {
 	echo "=== marker scan (counts) ==="
 	for m in "Freeing unused kernel memory" "scripts/live" "squashfs" "Entering runlevel" "login:" "Kernel panic" "PAE"; do

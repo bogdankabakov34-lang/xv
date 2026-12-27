@@ -31,6 +31,21 @@ else
 fi
 if [ -f "$BIN/live/vmlinuz" ] || ls "$BIN"/live/vmlinuz-* >/dev/null 2>&1; then ok "kernel in binary/live"; else bad "kernel missing in binary/live"; fi
 if [ -f "$BIN/live/initrd.img" ] || ls "$BIN"/live/initrd.img-* >/dev/null 2>&1; then ok "initrd in binary/live"; else bad "initrd missing in binary/live"; fi
+initrd_file=$(ls "$BIN"/live/initrd.img "$BIN"/live/initrd.img-* 2>/dev/null | head -n 1)
+if [ -n "$initrd_file" ]; then
+	isz=$(stat -c%s "$initrd_file")
+	usz=$(gzip -l "$initrd_file" 2>/dev/null | awk 'NR==2 {print $2}')
+	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?}"
+	if [ -n "${usz:-}" ] && [ "$usz" -gt 110000000 ]; then
+		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes"
+	fi
+	fwcount=$(zcat "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)
+	if [ "${fwcount:-0}" -gt 0 ]; then
+		warn "$fwcount firmware files inside initramfs (should be 0 for 128 MiB boot)"
+	else
+		ok "no firmware inside initramfs"
+	fi
+fi
 sqsize=$(stat -c%s "$SQ")
 if [ "$sqsize" -gt 400000000 ]; then ok "squashfs size: $sqsize bytes"; else bad "squashfs suspiciously small: $sqsize"; fi
 

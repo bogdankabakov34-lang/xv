@@ -246,6 +246,10 @@ def main():
                     print(f"[{t}s] --- VGA text screen ---")
                     print(text)
                     print(f"[{t}s] --- end text screen ---")
+                if "Kernel panic" in text or "unpacking failed" in text:
+                    print(f"[{t}s] fatal boot text detected, stopping early")
+                    result = "panic"
+                    break
                 if "login:" in text:
                     if getty_since is None:
                         getty_since = t

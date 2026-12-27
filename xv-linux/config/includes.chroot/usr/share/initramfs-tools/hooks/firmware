@@ -1,0 +1,2 @@
+# XV Linux: firmware НЕ копируем в initramfs (остаётся в squashfs).
+# Иначе initramfs распухает за 128 МиБ и ядро падает с "Initramfs unpacking failed: write error".
