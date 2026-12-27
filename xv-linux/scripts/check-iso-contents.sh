@@ -36,7 +36,7 @@ if [ -n "$initrd_file" ]; then
 	isz=$(stat -c%s "$initrd_file")
 	usz=$(gzip -l "$initrd_file" 2>/dev/null | awk 'NR==2 {print $2}')
 	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?}"
-	if [ -n "${usz:-}" ] && [ "$usz" -gt 110000000 ]; then
+	if [ -n "${usz:-}" ] && [ "$usz" -gt 95000000 ]; then
 		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes"
 	fi
 	fwcount=$(zcat "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)

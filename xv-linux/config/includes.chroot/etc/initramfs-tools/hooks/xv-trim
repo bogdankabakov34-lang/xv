@@ -1,0 +1,13 @@
+#!/bin/sh
+# XV Linux: обрезаем initramfs под 128 МиБ RAM.
+# GPU-драйверы, звук, медиа и staging не нужны для загрузки с носителя
+# (после старта всё подтянется из squashfs), а весят десятки мегабайт.
+for d in "$DESTDIR"/usr/lib/modules/* "$DESTDIR"/lib/modules/*; do
+	[ -d "$d" ] || continue
+	rm -rf "$d/kernel/drivers/gpu" \
+	       "$d/kernel/sound" \
+	       "$d/kernel/drivers/media" \
+	       "$d/kernel/drivers/staging" \
+	       "$d/kernel/drivers/net/wireless" 2>/dev/null || true
+done
+exit 0

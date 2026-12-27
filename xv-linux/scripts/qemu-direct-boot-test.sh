@@ -29,7 +29,7 @@ timeout --signal=KILL 420 qemu-system-i386 \
 	-kernel "$KERNEL" \
 	-initrd "$INITRD" \
 	-append "boot=live console=ttyS0 username=live hostname=xv-linux" \
-	-drive file="$ISO",format=raw,if=ide,index=2,readonly=on \
+	-cdrom "$ISO" \
 	-device e1000,netdev=net0 -netdev user,id=net0 \
 	-display none -serial "file:$LOG" -monitor none 2>qemu-direct-stderr.log &
 QPID=$!
