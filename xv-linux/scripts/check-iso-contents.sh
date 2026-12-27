@@ -29,8 +29,8 @@ if grep -q "boot=live" "$livecfg" 2>/dev/null && grep -q "username=live" "$livec
 else
 	bad "live.cfg lacks boot=live / username=live / /live/vmlinuz path"
 fi
-if ls "$BIN"/live/vmlinuz-* >/dev/null 2>&1; then ok "kernel in binary/live"; else bad "kernel missing in binary/live"; fi
-if ls "$BIN"/live/initrd.img-* >/dev/null 2>&1; then ok "initrd in binary/live"; else bad "initrd missing in binary/live"; fi
+if [ -f "$BIN/live/vmlinuz" ] || ls "$BIN"/live/vmlinuz-* >/dev/null 2>&1; then ok "kernel in binary/live"; else bad "kernel missing in binary/live"; fi
+if [ -f "$BIN/live/initrd.img" ] || ls "$BIN"/live/initrd.img-* >/dev/null 2>&1; then ok "initrd in binary/live"; else bad "initrd missing in binary/live"; fi
 sqsize=$(stat -c%s "$SQ")
 if [ "$sqsize" -gt 400000000 ]; then ok "squashfs size: $sqsize bytes"; else bad "squashfs suspiciously small: $sqsize"; fi
 
