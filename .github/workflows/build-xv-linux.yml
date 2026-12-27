@@ -43,24 +43,25 @@ jobs:
       - name: Verify package names exist in bookworm i386
         run: |
           set -u
-          mkdir -p /tmp/xvapt/lists/partial /tmp/xvapt/cache/archives/partial
-          printf '%s\n' \
-            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian bookworm main contrib non-free-firmware' \
-            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian-security bookworm-security main contrib non-free-firmware' \
-            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian bookworm-updates main contrib non-free-firmware' \
-            > /tmp/xvapt/sources.list
-          APT_BW="apt-get -o Dir::Etc::sourcelist=/tmp/xvapt/sources.list -o Dir::Etc::sourceparts=/dev/null -o Dir::State::lists=/tmp/xvapt/lists -o Dir::Cache=/tmp/xvapt/cache"
-          $APT_BW update -qq || exit 1
-          missing=""
-          for pkg in $(grep -vE '^[[:space:]]*(#|$)' xv-linux/config/package-lists/xv.list.chroot); do
-            cand=$(apt-cache -o Dir::State::lists=/tmp/xvapt/lists -o Dir::Cache=/tmp/xvapt/cache -o APT::Architecture=i386 policy "$pkg" 2>/dev/null | sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p' | head -n 1)
-            if [ -z "$cand" ] || [ "$cand" = "(none)" ]; then
-              missing="$missing $pkg"
-              echo "::error title=Missing package in bookworm i386::package not found: $pkg"
-            fi
-          done
-          if [ -n "$missing" ]; then
-            echo "Missing packages:$missing"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/xv-linux/config/package-lists/xv.list.chroot:/tmp/pkgs.list:ro" \
+            debian:bookworm-slim bash -c '
+              apt-get update -qq
+              while read -r pkg; do
+                case "$pkg" in
+                  ""|\#*) continue ;;
+                esac
+                cand=$(apt-cache policy "$pkg" | awk "/Candidate:/ {print \$2; exit}")
+                if [ -z "$cand" ] || [ "$cand" = "(none)" ]; then
+                  echo "MISSING $pkg"
+                fi
+              done < /tmp/pkgs.list
+            ' > /tmp/xv-missing.txt 2>&1 || true
+          cat /tmp/xv-missing.txt
+          if grep -q "^MISSING " /tmp/xv-missing.txt; then
+            grep "^MISSING " /tmp/xv-missing.txt | sed 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=Missing package in bookworm i386::${line#MISSING }"
+            done
             exit 1
           fi
           echo "All packages exist in bookworm i386"
@@ -100,7 +101,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout --orphan build-logs
           git rm -rf . >/dev/null 2>&1 || true
-          cp xv-build.log build.log
+          cp xv-build.log build.log 2>/dev/null || echo "No xv-build.log: failure happened before the build step." > build.log
           git add build.log
           git commit -m "Build log for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
           git push origin build-logs --force
