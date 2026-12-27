@@ -138,8 +138,13 @@ jobs:
         run: scripts/qemu-direct-boot-test.sh
 
       - name: QEMU ISO boot test with screendump (128 MiB)
+        if: always()
         working-directory: xv-linux
-        run: python3 scripts/qemu-iso-screendump-test.py
+        run: |
+          python3 scripts/qemu-iso-screendump-test.py > qemu-screendump.log 2>&1
+          code=$?
+          cat qemu-screendump.log
+          exit $code
 
       - name: Upload boot screenshot
         if: always()
@@ -149,6 +154,20 @@ jobs:
           path: xv-linux/xv-boot-screenshot.png
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Push QEMU logs to build-logs branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan build-logs
+          git rm -rf . >/dev/null 2>&1 || true
+          cp xv-linux/qemu-direct-boot.log qemu-direct-boot.log 2>/dev/null || echo "no direct boot log" > qemu-direct-boot.log
+          cp xv-linux/qemu-screendump.log qemu-screendump.log 2>/dev/null || echo "no screendump log" > qemu-screendump.log
+          cp xv-build.log build.log 2>/dev/null || echo "no build log" > build.log
+          git add qemu-direct-boot.log qemu-screendump.log build.log
+          git commit -m "QEMU logs for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
+          git push origin build-logs --force
 
       - name: Report ISO size
         working-directory: xv-linux

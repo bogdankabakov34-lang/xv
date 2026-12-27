@@ -29,7 +29,7 @@ command -v "$QEMU" >/dev/null 2>&1 || {
 
 RAM="${XV_RAM:-128}"
 CPUS="${XV_CPUS:-2}"
-CPU_MODEL="${XV_CPU:-qemu32}"
+CPU_MODEL="${XV_CPU:-pentium3}"
 ACCEL="tcg"
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
 	ACCEL="kvm:tcg"

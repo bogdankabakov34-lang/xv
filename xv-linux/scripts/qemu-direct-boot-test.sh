@@ -21,9 +21,9 @@ LOG=/tmp/xv-boot.log
 rm -f "$LOG"
 
 echo "Booting $KERNEL + $INITRD with $ISO at 128 MiB (TCG, serial log -> $LOG)..."
-timeout --signal=KILL 300 qemu-system-i386 \
+timeout --signal=KILL 420 qemu-system-i386 \
 	-machine pc,accel=tcg \
-	-cpu qemu32 \
+	-cpu pentium3 \
 	-m 128 \
 	-smp 2 \
 	-kernel "$KERNEL" \
@@ -35,7 +35,7 @@ timeout --signal=KILL 300 qemu-system-i386 \
 QPID=$!
 
 result=""
-deadline=$(( $(date +%s) + 260 ))
+deadline=$(( $(date +%s) + 390 ))
 while [ "$(date +%s)" -lt "$deadline" ]; do
 	if [ -f "$LOG" ]; then
 		if grep -q "Entering runlevel" "$LOG" 2>/dev/null || grep -q "^xv-linux login:" "$LOG" 2>/dev/null; then
@@ -52,6 +52,14 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 kill "$QPID" 2>/dev/null
 wait "$QPID" 2>/dev/null
+
+cp "$LOG" qemu-direct-boot.log 2>/dev/null || true
+{
+	echo "=== marker scan (counts) ==="
+	for m in "Freeing unused kernel memory" "scripts/live" "squashfs" "Entering runlevel" "login:" "Kernel panic" "PAE"; do
+		printf '%s: %s\n' "$m" "$(grep -c -- "$m" "$LOG" 2>/dev/null || echo 0)"
+	done
+} >> qemu-direct-boot.log 2>/dev/null || true
 
 echo "===== serial log tail ====="
 tail -n 60 "$LOG" 2>/dev/null

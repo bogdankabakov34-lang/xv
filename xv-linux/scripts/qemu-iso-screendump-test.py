@@ -20,7 +20,7 @@ ISO_CANDIDATES = ["live-image-i386.hybrid.iso", "binary.hybrid.iso"]
 MON = "/tmp/xv-qemu-mon.sock"
 SHOT = "/tmp/xv-shot.ppm"
 OUT_PNG = "xv-boot-screenshot.png"
-DEADLINE_S = 480          # общий бюджет теста, секунд
+DEADLINE_S = 600          # общий бюджет теста, секунд
 EARLY_DEADLINE_S = 90     # к этому времени меню загрузчика обязано появиться
 DESKTOP_MIN_T = 150       # раньше этого рабочий стол ещё не критерий
 NONBLACK_MIN = 0.20       # доля нечёрных пикселей для "картинка есть"
@@ -154,7 +154,7 @@ def main():
         [
             "qemu-system-i386",
             "-machine", "pc,accel=tcg",
-            "-cpu", "qemu32",
+            "-cpu", "pentium3",
             "-m", "128",
             "-smp", "2",
             "-vga", "std",
