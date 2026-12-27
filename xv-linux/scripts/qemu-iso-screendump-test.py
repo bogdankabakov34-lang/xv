@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""XV Linux: загрузка готового ISO в QEMU (128 МиБ, TCG) + screendump-тест.
+
+Грузим ISO как CD (El Torito -> syslinux -> ядро -> live -> LXDM/Openbox),
+периодически снимаем VGA-кадр через монитор QEMU и смотрим на картинку:
+  - ранний кадр = меню syslinux (статичная картинка splash);
+  - поздний кадр должен быть непохожим на меню (рабочий стол/логин LXDM).
+Финальный кадр сохраняем в xv-boot-screenshot.png — его можно посмотреть
+как артефакт запуска в GitHub Actions.
+"""
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+ISO_CANDIDATES = ["live-image-i386.hybrid.iso", "binary.hybrid.iso"]
+MON = "/tmp/xv-qemu-mon.sock"
+SHOT = "/tmp/xv-shot.ppm"
+OUT_PNG = "xv-boot-screenshot.png"
+DEADLINE_S = 480          # общий бюджет теста, секунд
+EARLY_DEADLINE_S = 90     # к этому времени меню загрузчика обязано появиться
+DESKTOP_MIN_T = 150       # раньше этого рабочий стол ещё не критерий
+NONBLACK_MIN = 0.20       # доля нечёрных пикселей для "картинка есть"
+DIFF_MIN = 6.0            # средняя попиксельная разница кадр_меню vs кадр_поздний
+
+
+def find_iso():
+    for cand in ISO_CANDIDATES:
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def read_ppm(path):
+    """P6 PPM -> (w, h, bytes RGB). Возвращает None при ошибке."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return None
+    tokens = []
+    i = 0
+    while len(tokens) < 4:
+        # пропускаем пробелы и комментарии
+        while i < len(data) and chr(data[i]) in " \t\r\n":
+            i += 1
+        if i < len(data) and data[i:i + 1] == b"#":
+            while i < len(data) and data[i:i + 1] != b"\n":
+                i += 1
+            continue
+        j = i
+        while j < len(data) and chr(data[j]) not in " \t\r\n":
+            j += 1
+        tokens.append(data[i:j])
+        i = j
+    i += 1  # один пробельный разделитель перед растром
+    if tokens[0] != b"P6":
+        return None
+    try:
+        w, h = int(tokens[1]), int(tokens[2])
+    except ValueError:
+        return None
+    return w, h, data[i:i + w * h * 3]
+
+
+def frame_stats(w, h, rgb):
+    """Доля нечёрных пикселей и компактная выборка для сравнения кадров."""
+    step = 7
+    pts = []
+    nonblack = 0
+    total = 0
+    expected = w * h * 3
+    if len(rgb) < expected:
+        return 0.0, []
+    for p in range(0, expected, step * 3):
+        r, g, b = rgb[p], rgb[p + 1], rgb[p + 2]
+        total += 1
+        if r > 12 or g > 12 or b > 12:
+            nonblack += 1
+        pts.append((r + g + b) // 3)
+    return (nonblack / total if total else 0.0), pts
+
+
+def mean_diff(a, b):
+    n = min(len(a), len(b))
+    if n == 0:
+        return 0.0
+    return sum(abs(a[i] - b[i]) for i in range(n)) / n
+
+
+def write_png(path, w, h, rgb):
+    """Минимальный PNG-энкодер на stdlib (фильтр 0, один проход)."""
+    def chunk(tag, payload):
+        out = struct.pack(">I", len(payload)) + tag + payload
+        out += struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+        return out
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    raw = bytearray()
+    stride = w * 3
+    for y in range(h):
+        raw.append(0)
+        raw += rgb[y * stride:(y + 1) * stride]
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", ihdr)
+    png += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+    png += chunk(b"IEND", b"")
+    with open(path, "wb") as fh:
+        fh.write(png)
+
+
+class Monitor:
+    def __init__(self, path):
+        self.path = path
+
+    def cmd(self, command):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(15)
+        s.connect(self.path)
+        time.sleep(0.2)
+        try:
+            s.recv(65536)
+        except OSError:
+            pass
+        s.sendall((command + "\n").encode())
+        out = b""
+        try:
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                out += chunk
+                if b"(qemu)" in chunk[-16:]:
+                    break
+        except socket.timeout:
+            pass
+        s.close()
+        return out
+
+
+def main():
+    iso = find_iso()
+    if not iso:
+        print("::error::ISO not found for screendump test")
+        return 1
+    try:
+        os.unlink(MON)
+    except FileNotFoundError:
+        pass
+
+    proc = subprocess.Popen(
+        [
+            "qemu-system-i386",
+            "-machine", "pc,accel=tcg",
+            "-cpu", "qemu32",
+            "-m", "128",
+            "-smp", "2",
+            "-vga", "std",
+            "-boot", "order=d",
+            "-cdrom", iso,
+            "-device", "e1000,netdev=net0",
+            "-netdev", "user,id=net0",
+            "-display", "none",
+            "-monitor", f"unix:{MON},server,nowait",
+            "-serial", "none",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    mon = Monitor(MON)
+    start = time.time()
+    menu_pts = None
+    last_frame = None
+    result = "timeout"
+    try:
+        # ждём, пока монитор поднимется
+        for _ in range(20):
+            if os.path.exists(MON):
+                break
+            time.sleep(0.5)
+
+        while time.time() - start < DEADLINE_S:
+            t = int(time.time() - start)
+            try:
+                mon.cmd(f"screendump {SHOT}")
+            except Exception as exc:  # монитор ещё не готов / QEMU умер
+                print(f"[{t}s] monitor: {exc}")
+                if proc.poll() is not None:
+                    result = "qemu-exited"
+                    break
+                time.sleep(5)
+                continue
+
+            parsed = read_ppm(SHOT)
+            if not parsed:
+                time.sleep(5)
+                continue
+            w, h, rgb = parsed
+            ratio, pts = frame_stats(w, h, rgb)
+            last_frame = (w, h, rgb)
+            print(f"[{t}s] frame {w}x{h} non-black={ratio:.2f}")
+            if ratio >= NONBLACK_MIN:
+                if menu_pts is None:
+                    menu_pts = pts
+                    print(f"[{t}s] bootloader screen detected")
+                if t >= DESKTOP_MIN_T and menu_pts is not None:
+                    diff = mean_diff(menu_pts, pts)
+                    print(f"[{t}s] diff vs bootloader frame: {diff:.1f}")
+                    if diff >= DIFF_MIN:
+                        result = "desktop"
+                        break
+            if t > EARLY_DEADLINE_S and menu_pts is None and result == "timeout":
+                # меню так и не появилось — загрузчик/ISO, скорее всего, сломаны;
+                # но даём шанс долгой TCG-загрузке дойти хотя бы до меню
+                pass
+            time.sleep(10)
+    finally:
+        try:
+            mon.cmd("quit")
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+
+    if last_frame:
+        w, h, rgb = last_frame
+        try:
+            write_png(OUT_PNG, w, h, rgb)
+            print(f"screenshot saved: {OUT_PNG} ({w}x{h})")
+        except Exception as exc:
+            print(f"::warning::could not save screenshot png: {exc}")
+
+    if result == "desktop":
+        print("QEMU ISO boot PASSED: reached a desktop-like screen different from the bootloader menu")
+        return 0
+    if menu_pts is not None:
+        print(f"::error::QEMU ISO boot: bootloader screen seen, but desktop-like screen not reached (result={result})")
+    else:
+        print(f"::error::QEMU ISO boot: no graphical bootloader screen seen (result={result})")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

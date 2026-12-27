@@ -83,6 +83,8 @@ REQUIRED_FILES = [
     "config/includes.chroot/usr/share/themes/XV/openbox-3/themerc",
     "config/includes.chroot/usr/share/themes/XV/openbox-3/close.png",
     "scripts/build-iso.sh", "scripts/qemu-test.sh",
+    "scripts/check-iso-contents.sh", "scripts/qemu-direct-boot-test.sh",
+    "scripts/qemu-iso-screendump-test.py",
     "scripts/generate-assets.py",
 ]
 
@@ -114,6 +116,8 @@ SH_SCRIPTS = [
 
 BASH_SCRIPTS = [
     INCLUDES / "usr/local/lib/xv/install-to-disk.sh",
+    ROOT / "scripts/check-iso-contents.sh",
+    ROOT / "scripts/qemu-direct-boot-test.sh",
 ]
 
 
