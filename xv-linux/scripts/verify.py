@@ -143,7 +143,7 @@ def check_auto_config(text: str) -> list[str]:
     expectations = [
         ("--architecture i386", "must be 32-bit i386"),
         ("--distribution bookworm", "base must be Debian bookworm"),
-        ("--init sysvinit", "must use sysvinit, not systemd"),
+        ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
         ("--compression xz", "squashfs must use xz"),

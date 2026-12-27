@@ -19,7 +19,7 @@ lb config noauto \
 	--updates true \
 	--backports false \
 	--debian-installer none \
-	--init sysvinit \
+	--initsystem sysvinit \
 	--username live \
 	--hostname xv-linux \
 	--linux-flavours 686-pae \
