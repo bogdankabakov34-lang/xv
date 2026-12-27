@@ -151,6 +151,7 @@ def check_auto_config(text: str) -> list[str]:
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--debian-installer false", "Ubuntu live-build rejects debian-installer flavour 'none'"),
         ("--build-with-chroot false", "binary stages take syslinux templates from the build host (Ubuntu live-build chroot path needs unavailable syslinux-themes-debian)"),
+        ("--include=apt-utils", "lb_chroot_package-lists needs grep-aptavail inside the chroot before packages are installed"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--firmware-chroot false", "no Contents-<arch>.gz firmware auto-discovery (removed from current Debian); firmware packages are explicit"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
