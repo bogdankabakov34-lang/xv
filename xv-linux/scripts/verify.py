@@ -65,6 +65,7 @@ REQUIRED_FILES = [
     "config/bootloaders/isolinux/stdmenu.cfg",
     "config/bootloaders/isolinux/live.cfg.in",
     "config/bootloaders/isolinux/splash.png",
+    "config/bootloaders/isolinux/bootlogo",
     "config/includes.chroot/etc/init.d/xv-zram",
     "config/includes.chroot/etc/default/xv-zram",
     "config/includes.chroot/etc/default/earlyoom",
