@@ -37,6 +37,30 @@ if ! python3 scripts/verify.py; then
 	exit 1
 fi
 
+# Ubuntu-версия lb_binary_syslinux ищет isolinux.bin и vesamenu.c32
+# в $HOME/isolinux хоста сборки (под sudo это /root/isolinux) и без них
+# падает на binary-стадии. Стейджим файлы явно из хостового syslinux-common
+# (или из шаблонов самого live-build, если пакет-бэкенд другой).
+stage_isolinux_host() {
+	src=""
+	for d in /usr/lib/syslinux/modules/bios /usr/share/live/build/bootloaders/isolinux; do
+		if [ -f "$d/isolinux.bin" ]; then
+			src="$d"
+			break
+		fi
+	done
+	if [ -z "$src" ]; then
+		echo "WARNING: не нашёл isolinux.bin на хосте сборки; binary_syslinux может упасть." >&2
+		return 0
+	fi
+	for dest in /root "${HOME:-/root}"; do
+		mkdir -p "$dest/isolinux" 2>/dev/null || continue
+		cp -aL "$src/isolinux.bin" "$dest/isolinux/" 2>/dev/null || true
+		cp -aL "$src"/*.c32 "$dest/isolinux/" 2>/dev/null || true
+	done
+}
+stage_isolinux_host
+
 # Чистый старт: убрать следы прошлой сборки, которые могли остаться от lb.
 ./auto/clean >/dev/null 2>&1 || true
 rm -f live-image-*.iso live-image-*.iso.sha256
