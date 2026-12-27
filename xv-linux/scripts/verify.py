@@ -37,7 +37,7 @@ REQUIRED_PACKAGES = {
     "live-boot", "live-config", "sysvinit-core", "initramfs-tools",
     "firefox-esr", "openbox", "tint2", "lxdm", "lxpolkit",
     "pcmanfm", "lxterminal", "network-manager", "network-manager-gnome",
-    "pulseaudio", "squashfs-tools", "syslinux", "mbr", "dialog", "yad",
+    "pulseaudio", "squashfs-tools", "syslinux", "syslinux-common", "mbr", "dialog", "yad",
     "earlyoom", "fonts-inter", "hunspell-ru", "locales",
 }
 

@@ -1,12 +1,29 @@
 #!/bin/sh
-# XV Linux: Ubuntu-версия lb_binary_syslinux ищет isolinux.bin/vesamenu.c32
-# в /root/isolinux. Внутри chroot (Debian bookworm) файлы лежат в
-# /usr/lib/syslinux/modules/bios/ — копируем их туда, куда смотрит скрипт.
+# XV Linux: Ubuntu-версия lb_binary_syslinux копирует isolinux.bin/vesamenu.c32
+# из /root/isolinux. В Debian bookworm файлы лежат в /usr/lib/ISOLINUX/
+# (пакет isolinux) и /usr/lib/syslinux/modules/bios/ (пакет syslinux-common) —
+# стейджим их в /root/isolinux внутри chroot.
 set -e
 
 mkdir -p /root/isolinux
-for f in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32; do
-	if [ -e "/usr/lib/syslinux/modules/bios/$f" ]; then
-		cp -aL "/usr/lib/syslinux/modules/bios/$f" /root/isolinux/ || true
-	fi
+
+stage_one() {
+	for d in /usr/lib/ISOLINUX /usr/lib/syslinux/modules/bios /usr/lib/syslinux /usr/share/syslinux; do
+		if [ -e "$d/$1" ]; then
+			cp -aL "$d/$1" /root/isolinux/ || true
+			return 0
+		fi
+	done
+	_f=$(find /usr/lib /usr/share -name "$1" 2>/dev/null | head -n 1)
+	[ -n "$_f" ] && cp -aL "$_f" /root/isolinux/ || true
+}
+
+stage_one isolinux.bin
+# Все BIOS-модули syslinux: vesamenu.c32, ldlinux.c32, libcom32.c32, libutil.c32, menu.c32 и т.д.
+for _f in /usr/lib/syslinux/modules/bios/*.c32; do
+	[ -e "$_f" ] || continue
+	cp -aL "$_f" /root/isolinux/ || true
 done
+
+echo "XV syslinux staging -> /root/isolinux:"
+ls -la /root/isolinux/ || true

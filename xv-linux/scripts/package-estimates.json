@@ -148,5 +148,6 @@
   "printer-driver-cups-pdf": 1,
   "hunspell-ru": 2,
   "intel-microcode": 6,
-  "apt-utils": 2
+  "apt-utils": 2,
+  "syslinux-common": 3
 }
