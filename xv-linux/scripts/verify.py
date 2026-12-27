@@ -150,8 +150,6 @@ def check_auto_config(text: str) -> list[str]:
         ("--security false", "live-build security suite template (<dist>/updates) is gone in current Debian; security comes from config/archives"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--debian-installer false", "Ubuntu live-build rejects debian-installer flavour 'none'"),
-        ("--build-with-chroot false", "binary stages take syslinux templates from the build host (Ubuntu live-build chroot path needs unavailable syslinux-themes-debian)"),
-        ("--include=apt-utils", "lb_chroot_package-lists needs grep-aptavail inside the chroot before packages are installed"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--firmware-chroot false", "no Contents-<arch>.gz firmware auto-discovery (removed from current Debian); firmware packages are explicit"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
@@ -161,6 +159,10 @@ def check_auto_config(text: str) -> list[str]:
     for needle, why in expectations:
         if needle not in text:
             problems.append(f"auto/config missing '{needle}' ({why})")
+    if "--build-with-chroot false" in text:
+        problems.append("auto/config must not use --build-with-chroot false: lb_chroot_package-lists then needs grep-aptavail inside the chroot before packages install; with chroot=true, hook 0150 stages isolinux files into chroot /root/isolinux instead")
+    if "--debootstrap-options" in text:
+        problems.append("auto/config must not use --debootstrap-options: Ubuntu noble lb_config rejects it as unrecognized")
     return problems
 
 
