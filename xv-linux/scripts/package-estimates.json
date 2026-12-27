@@ -92,7 +92,6 @@
   "bash": 2,
   "console-setup": 6,
   "cryptsetup": 6,
-  "cups-pdf": 1,
   "curl": 2,
   "dbus": 3,
   "dialog": 1,
@@ -147,5 +146,6 @@
   "xdotool": 1,
   "xorg": 1,
   "xserver-xorg-input-all": 6,
-  "yad": 2
+  "yad": 2,
+  "printer-driver-cups-pdf": 1
 }

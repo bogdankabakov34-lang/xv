@@ -177,7 +177,7 @@ avahi-daemon
 # --- Сеть, принтеры и сканеры ---
 cups
 cups-filters
-cups-pdf
+printer-driver-cups-pdf
 foomatic-db-compressed-ppds
 system-config-printer
 smbclient

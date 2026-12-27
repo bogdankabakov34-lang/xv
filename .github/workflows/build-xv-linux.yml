@@ -9,8 +9,9 @@ on:
       - "xv-linux/**"
       - ".github/workflows/build-xv-linux.yml"
 
+# contents: write нужен только шагу, который при падении пушит build.log в ветку build-logs
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-xv-linux-${{ github.ref }}
@@ -39,6 +40,31 @@ jobs:
           python3 scripts/verify.py
           python3 -m unittest discover -s tests -v
 
+      - name: Verify package names exist in bookworm i386
+        run: |
+          set -u
+          mkdir -p /tmp/xvapt/lists/partial /tmp/xvapt/cache/archives/partial
+          printf '%s\n' \
+            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian bookworm main contrib non-free-firmware' \
+            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian-security bookworm-security main contrib non-free-firmware' \
+            'deb [arch=i386 trusted=yes] http://deb.debian.org/debian bookworm-updates main contrib non-free-firmware' \
+            > /tmp/xvapt/sources.list
+          APT_BW="apt-get -o Dir::Etc::sourcelist=/tmp/xvapt/sources.list -o Dir::Etc::sourceparts=/dev/null -o Dir::State::lists=/tmp/xvapt/lists -o Dir::Cache=/tmp/xvapt/cache"
+          $APT_BW update -qq || exit 1
+          missing=""
+          for pkg in $(grep -vE '^[[:space:]]*(#|$)' xv-linux/config/package-lists/xv.list.chroot); do
+            cand=$(apt-cache -o Dir::State::lists=/tmp/xvapt/lists -o Dir::Cache=/tmp/xvapt/cache -o APT::Architecture=i386 policy "$pkg" 2>/dev/null | sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p' | head -n 1)
+            if [ -z "$cand" ] || [ "$cand" = "(none)" ]; then
+              missing="$missing $pkg"
+              echo "::error title=Missing package in bookworm i386::package not found: $pkg"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Missing packages:$missing"
+            exit 1
+          fi
+          echo "All packages exist in bookworm i386"
+
       - name: Build ISO with live-build
         working-directory: xv-linux
         run: |
@@ -60,12 +86,24 @@ jobs:
         if: failure()
         run: |
           if [ -s xv-build.log ]; then
-            tail -n 40 xv-build.log | sed 's/%/%25/g' | while IFS= read -r line; do
+            tr '\r' '\n' < xv-build.log | grep -v '^[[:space:]]*$' | tail -n 45 | sed 's/%/%25/g' | while IFS= read -r line; do
               echo "::error title=XV build log::${line}"
             done
           else
             echo "::error title=XV build log::xv-build.log is empty or missing"
           fi
+
+      - name: Push build log to build-logs branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan build-logs
+          git rm -rf . >/dev/null 2>&1 || true
+          cp xv-build.log build.log
+          git add build.log
+          git commit -m "Build log for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
+          git push origin build-logs --force
 
       - name: Report ISO size
         working-directory: xv-linux
