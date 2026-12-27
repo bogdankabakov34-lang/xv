@@ -119,6 +119,11 @@ d = open(sys.argv[1], "rb").read(512)
 print("MBR signature 55AA:", d[510:512] == b"\x55\xaa", "| partition1 type: 0x%02x" % d[450])
 PYEOF
 
+if ! scripts/check-iso-contents.sh binary; then
+	echo "ERROR: проверка содержимого ISO не пройдена (см. строки ::error:: выше)." >&2
+	exit 1
+fi
+
 size_bytes=$(stat -c%s "$iso")
 size_mb=$((size_bytes / 1024 / 1024))
 sha256sum "$iso" > "$iso.sha256"

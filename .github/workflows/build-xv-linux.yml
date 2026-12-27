@@ -133,10 +133,6 @@ jobs:
               print("::warning::ISO has no hybrid MBR partition (CD El Torito boot OK, USB-HDD boot may fail)")
           PYEOF
 
-      - name: Verify ISO contents (squashfs + bootloader files)
-        working-directory: xv-linux
-        run: scripts/check-iso-contents.sh binary
-
       - name: QEMU direct kernel boot test (128 MiB)
         working-directory: xv-linux
         run: scripts/qemu-direct-boot-test.sh
