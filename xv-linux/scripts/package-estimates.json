@@ -35,7 +35,6 @@
   "modemmanager": 12,
   "pulseaudio": 18,
   "pavucontrol": 2,
-  "xfce4-volumed-pulse": 3,
   "xfce4-power-manager": 15,
   "blueman": 8,
   "bluez": 18,
@@ -103,7 +102,6 @@
   "gstreamer1.0-tools": 2,
   "htop": 1,
   "hunspell-en-us": 1,
-  "hunspell-ru-ru": 2,
   "initramfs-tools": 2,
   "isolinux": 1,
   "iw": 1,
@@ -147,5 +145,6 @@
   "xorg": 1,
   "xserver-xorg-input-all": 6,
   "yad": 2,
-  "printer-driver-cups-pdf": 1
+  "printer-driver-cups-pdf": 1,
+  "hunspell-ru": 2
 }

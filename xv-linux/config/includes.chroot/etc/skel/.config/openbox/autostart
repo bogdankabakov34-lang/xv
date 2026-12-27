@@ -13,8 +13,7 @@ conky -c ~/.config/conky/xv.conf >/dev/null 2>&1 &
 sleep 1
 nm-applet >/dev/null 2>&1 &
 
-# Горячие клавиши громкости с OSD + трей звука
-xfce4-volumed-pulse >/dev/null 2>&1 &
+# Трей звука (громкость медиаклавишами крутит pactl из rc.xml Openbox)
 pasystray >/dev/null 2>&1 &
 
 # Ноутбук: батарея и крышка. На настольном ПК апплет просто молчит.

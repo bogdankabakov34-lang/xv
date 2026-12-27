@@ -115,7 +115,6 @@ gufw
 pulseaudio
 pavucontrol
 alsa-utils
-xfce4-volumed-pulse
 xfce4-power-manager
 upower
 bluez
@@ -126,7 +125,7 @@ redshift-gtk
 # --- Браузер и почта ---
 firefox-esr
 claws-mail
-hunspell-ru-ru
+hunspell-ru
 hunspell-en-us
 
 # --- Офис лёгкого класса (LibreOffice не помещается в 1 ГБ ISO) ---

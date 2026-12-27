@@ -38,7 +38,7 @@ REQUIRED_PACKAGES = {
     "firefox-esr", "openbox", "tint2", "lxdm", "lxpolkit",
     "pcmanfm", "lxterminal", "network-manager", "network-manager-gnome",
     "pulseaudio", "squashfs-tools", "syslinux", "mbr", "dialog", "yad",
-    "earlyoom", "fonts-inter", "hunspell-ru-ru", "locales",
+    "earlyoom", "fonts-inter", "hunspell-ru", "locales",
 }
 
 FORBIDDEN_EXACT = {

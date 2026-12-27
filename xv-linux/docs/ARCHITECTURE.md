@@ -49,7 +49,7 @@ XV использует sysvinit и LXDM именно поэтому:
 | Openbox + tint2 + conky + nitrogen | 10–15 МБ |
 | LXDM (после входа — только лёгкий остаток) | ~2 МБ |
 | NetworkManager + nm-applet | 6–10 МБ |
-| PulseAudio + pasystray + xfce4-volumed | 8–12 МБ |
+| PulseAudio + pasystray | 6–10 МБ |
 | xfce4-power-manager, chrony, earlyoom, xv-zram | 4–7 МБ |
 | **Итого idle-сессия** | **~70–95 МБ** |
 
