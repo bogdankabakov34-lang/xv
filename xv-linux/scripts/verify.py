@@ -147,7 +147,7 @@ def check_auto_config(text: str) -> list[str]:
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
         ("--compression xz", "squashfs must use xz"),
-        ("--username live", "live user should be 'live'"),
+        ("username=live", "live user should be 'live' (via bootappend; --username is not accepted by all live-build versions)"),
     ]
     for needle, why in expectations:
         if needle not in text:
