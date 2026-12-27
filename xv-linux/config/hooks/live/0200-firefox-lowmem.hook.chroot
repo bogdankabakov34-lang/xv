@@ -65,6 +65,9 @@ cat > /usr/lib/firefox-esr/distribution/policies.json <<'EOF'
 }
 EOF
 
+cp /usr/lib/firefox-esr/defaults/pref/xv-lowmem.js \
+   /usr/lib/firefox-esr/browser/defaults/preferences/xv-lowmem.js
+
 chmod 644 /usr/lib/firefox-esr/defaults/pref/xv-lowmem.js \
           /usr/lib/firefox-esr/browser/defaults/preferences/xv-lowmem.js \
           /usr/lib/firefox-esr/distribution/policies.json
