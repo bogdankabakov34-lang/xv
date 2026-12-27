@@ -13,8 +13,8 @@ for cand in live-image-i386.hybrid.iso binary.hybrid.iso; do
 done
 [ -n "$ISO" ] || { echo "::error::ISO not found for QEMU test" >&2; exit 1; }
 
-KERNEL=$(ls binary/live/vmlinuz-* 2>/dev/null | head -n 1)
-INITRD=$(ls binary/live/initrd.img-* 2>/dev/null | head -n 1)
+KERNEL=$(ls binary/live/vmlinuz binary/live/vmlinuz-* 2>/dev/null | head -n 1)
+INITRD=$(ls binary/live/initrd.img binary/live/initrd.img-* 2>/dev/null | head -n 1)
 [ -n "$KERNEL" ] && [ -n "$INITRD" ] || { echo "::error::kernel/initrd not found in binary/live" >&2; exit 1; }
 
 LOG=/tmp/xv-boot.log

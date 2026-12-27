@@ -9,6 +9,7 @@
 как артефакт запуска в GitHub Actions.
 """
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -111,6 +112,31 @@ def write_png(path, w, h, rgb):
         fh.write(png)
 
 
+def read_text_screen(mon):
+    """Текстовый буфер VGA (0xB8000, 80x25) через монитор QEMU -> строки экрана."""
+    try:
+        out = mon.cmd("xp /2000bx 0xb8000").decode("utf-8", "ignore")
+    except Exception:
+        return ""
+    vals = []
+    for line in out.splitlines():
+        line = line.strip()
+        if re.match(r"^[0-9a-fA-F]{6,}:", line):
+            vals += [int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})\b", line)]
+    if len(vals) < 4000:
+        vals += [0] * (4000 - len(vals))
+    rows = []
+    for r in range(25):
+        chars = []
+        for c in range(80):
+            v = vals[(r * 80 + c) * 2]
+            chars.append(chr(v) if 32 <= v < 127 else " ")
+        rows.append("".join(chars).rstrip())
+    while rows and not rows[-1]:
+        rows.pop()
+    return "\n".join(rows)
+
+
 class Monitor:
     def __init__(self, path):
         self.path = path
@@ -174,6 +200,8 @@ def main():
     menu_pts = None
     last_frame = None
     result = "timeout"
+    last_text = ""
+    getty_since = None
     try:
         # ждём, пока монитор поднимется
         for _ in range(20):
@@ -211,6 +239,21 @@ def main():
                     if diff >= DIFF_MIN:
                         result = "desktop"
                         break
+            if w == 720 and h == 400:
+                text = read_text_screen(mon)
+                if text and text != last_text:
+                    last_text = text
+                    print(f"[{t}s] --- VGA text screen ---")
+                    print(text)
+                    print(f"[{t}s] --- end text screen ---")
+                if "login:" in text:
+                    if getty_since is None:
+                        getty_since = t
+                        print(f"[{t}s] getty login prompt detected")
+                    elif t - getty_since > 120:
+                        result = "getty"
+                        print(f"[{t}s] still at getty after 120s, desktop did not start")
+                        break
             if t > EARLY_DEADLINE_S and menu_pts is None and result == "timeout":
                 # меню так и не появилось — загрузчик/ISO, скорее всего, сломаны;
                 # но даём шанс долгой TCG-загрузке дойти хотя бы до меню
@@ -237,7 +280,9 @@ def main():
     if result == "desktop":
         print("QEMU ISO boot PASSED: reached a desktop-like screen different from the bootloader menu")
         return 0
-    if menu_pts is not None:
+    if result == "getty":
+        print("::error::QEMU ISO boot: kernel+initramfs+sysvinit OK (getty login prompt), but LXDM/Xorg desktop did not start")
+    elif menu_pts is not None:
         print(f"::error::QEMU ISO boot: bootloader screen seen, but desktop-like screen not reached (result={result})")
     else:
         print(f"::error::QEMU ISO boot: no graphical bootloader screen seen (result={result})")
