@@ -143,6 +143,8 @@ def check_auto_config(text: str) -> list[str]:
     expectations = [
         ("--architecture i386", "must be 32-bit i386"),
         ("--distribution bookworm", "base must be Debian bookworm"),
+        ("--mode debian", "must build debian mode even on Ubuntu hosts (else security mirror becomes security.ubuntu.com)"),
+        ("deb.debian.org/debian-security", "security mirror must be explicit Debian, not derived from the Ubuntu build host"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
