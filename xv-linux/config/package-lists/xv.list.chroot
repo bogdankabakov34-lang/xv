@@ -31,7 +31,6 @@ intel-microcode
 # --- Загрузчик и установщик на диск ---
 syslinux
 syslinux-utils
-syslinux-themes-debian
 isolinux
 mbr
 squashfs-tools

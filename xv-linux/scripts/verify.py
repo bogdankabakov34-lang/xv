@@ -150,6 +150,7 @@ def check_auto_config(text: str) -> list[str]:
         ("--security false", "live-build security suite template (<dist>/updates) is gone in current Debian; security comes from config/archives"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--debian-installer false", "Ubuntu live-build rejects debian-installer flavour 'none'"),
+        ("--build-with-chroot false", "binary stages take syslinux templates from the build host (Ubuntu live-build chroot path needs unavailable syslinux-themes-debian)"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
         ("--firmware-chroot false", "no Contents-<arch>.gz firmware auto-discovery (removed from current Debian); firmware packages are explicit"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
