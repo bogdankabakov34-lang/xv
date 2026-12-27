@@ -24,6 +24,8 @@ lb config noauto \
 	--debian-installer none \
 	--initsystem sysvinit \
 	--linux-flavours 686-pae \
+	--firmware-chroot false \
+	--firmware-binary false \
 	--bootloader syslinux \
 	--binary-images iso-hybrid \
 	--compression xz \

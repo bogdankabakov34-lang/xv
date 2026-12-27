@@ -148,6 +148,7 @@ def check_auto_config(text: str) -> list[str]:
         ("--security false", "live-build security suite template (<dist>/updates) is gone in current Debian; security comes from config/archives"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
         ("--linux-flavours 686-pae", "kernel must cover PAE CPUs"),
+        ("--firmware-chroot false", "no Contents-<arch>.gz firmware auto-discovery (removed from current Debian); firmware packages are explicit"),
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
         ("--compression xz", "squashfs must use xz"),
         ("username=live", "live user should be 'live' (via bootappend; --username is not accepted by all live-build versions)"),

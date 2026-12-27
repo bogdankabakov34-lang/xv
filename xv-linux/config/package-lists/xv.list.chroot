@@ -26,6 +26,7 @@ firmware-realtek
 firmware-iwlwifi
 firmware-brcm80211
 firmware-libertas
+intel-microcode
 
 # --- Загрузчик и установщик на диск ---
 syslinux
