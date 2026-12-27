@@ -1,0 +1,54 @@
+#!/bin/sh
+# XV Linux settings centre: лёгкий список действий на yad.
+# Двойной клик открывает программу; окно можно переоткрывать, пока не нажмут Close.
+set -u
+
+command -v yad >/dev/null 2>&1 || exec lxappearance
+
+run_action() {
+	case "$1" in
+		"Оформление") lxappearance & ;;
+		"Экран") lxrandr & ;;
+		"Сеть и Wi-Fi") nm-connection-editor & ;;
+		"Звук") pavucontrol & ;;
+		"Питание") xfce4-power-manager-settings & ;;
+		"Bluetooth") blueman-manager & ;;
+		"Диски") gnome-disks & ;;
+		"Разделы диска") gparted & ;;
+		"Программы") synaptic-pkexec & ;;
+		"Принтеры") system-config-printer & ;;
+		"Файрвол") gufw & ;;
+		"Ночной режим экрана") redshift-gtk & ;;
+		"Отчёт о памяти") lxterminal -e /usr/local/lib/xv/lowmem-report.sh & ;;
+		"О системе") xv-welcome --force & ;;
+		"Установить на диск") lxterminal --title="XV Linux — Установка" -e xv-install & ;;
+		*) : ;;
+	esac
+}
+
+while :; do
+	choice=$(yad --list \
+		--title="Настройки XV Linux" \
+		--width=600 --height=420 --center \
+		--text="Выберите пункт и нажмите «Открыть» (или дважды кликните строку)." \
+		--column="Действие" --column="Что делает" \
+		"Оформление" "Темы GTK, Openbox, шрифты и иконки" \
+		"Экран" "Разрешение и второй монитор (lxrandr)" \
+		"Сеть и Wi-Fi" "Подключения NetworkManager" \
+		"Звук" "Громкость и устройства (Pavucontrol)" \
+		"Питание" "Батарея, крышка, сон ноутбука" \
+		"Bluetooth" "Сопряжение и отключение адаптера" \
+		"Диски" "SMART, форматирование, образы (GNOME Disks)" \
+		"Разделы диска" "GParted: разделы, USB-накопители" \
+		"Программы" "Установка и обновление (Synaptic)" \
+		"Принтеры" "CUPS: добавить принтер, очередь печати" \
+		"Файрвол" "Простые правила ufw/gufw" \
+		"Ночной режим экрана" "Redshift: тёплые цвета вечером" \
+		"Отчёт о памяти" "Кто съел RAM, жив ли zram и earlyoom" \
+		"Установить на диск" "Запустить установщик XV Linux" \
+		"О системе" "Версия, требования, горячие клавиши" \
+		--button="Закрыть:1" --button="Открыть:0" 2>/dev/null | head -n 1) || exit 0
+
+	[ -n "$choice" ] || exit 0
+	run_action "$choice"
+done

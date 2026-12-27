@@ -1,0 +1,3 @@
+# XV Linux / earlyoom: на 128 МБ честнее убить один браузерный процесс,
+# чем заморозить всю машину в thrashing и ждать OOM-killer ядра.
+EARLYOOM_ARGS="-m 8 -s 85 -r 10 --avoid '^Xorg$' --avoid '^openbox$' --avoid '^lxdm$' --avoid '^tint2$' --avoid '^NetworkManager$' --avoid '^earlyoom$'"

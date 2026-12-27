@@ -1,0 +1,66 @@
+name: Build XV Linux ISO
+
+# Сборка ISO не на каждый push (это ~20 минут и ~1 ГБ артефакта),
+# а вручную или при изменениях самого дистрибутива.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "xv-linux/**"
+      - ".github/workflows/build-xv-linux.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-xv-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-iso:
+    name: Build XV Linux 1.0 i386 ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            live-build syslinux squashfs-tools xorriso isolinux mbr \
+            python3 make qemu-system-x86
+
+      - name: Static verification and tests
+        working-directory: xv-linux
+        run: |
+          python3 scripts/verify.py
+          python3 -m unittest discover -s tests -v
+
+      - name: Build ISO with live-build
+        working-directory: xv-linux
+        run: |
+          sudo ./scripts/build-iso.sh
+
+      - name: Report ISO size
+        working-directory: xv-linux
+        run: |
+          ls -lh live-image-*.iso
+          cat live-image-*.iso.sha256
+          size_mb=$(stat -c%s live-image-i386.hybrid.iso | awk '{print int($1/1024/1024)}')
+          echo "ISO size: ${size_mb} MiB (target ~1024 MiB)"
+          if [ "$size_mb" -ge 1400 ]; then
+            echo "::warning::ISO заметно больше целевого ~1 ГБ (${size_mb} MiB)"
+          fi
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xv-linux-1.0-i386
+          path: |
+            xv-linux/live-image-i386.hybrid.iso
+            xv-linux/live-image-i386.hybrid.iso.sha256
+          if-no-files-found: error
+          retention-days: 7

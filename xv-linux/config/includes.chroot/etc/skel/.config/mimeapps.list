@@ -1,0 +1,29 @@
+[Default Applications]
+x-scheme-handler/http=firefox-esr.desktop
+x-scheme-handler/https=firefox-esr.desktop
+text/html=firefox-esr.desktop
+inode/directory=pcmanfm.desktop
+application/pdf=evince.desktop
+image/png=ristretto.desktop
+image/jpeg=ristretto.desktop
+image/gif=ristretto.desktop
+image/webp=ristretto.desktop
+image/svg+xml=ristretto.desktop
+audio/mpeg=audacious.desktop
+audio/ogg=audacious.desktop
+audio/x-wav=audacious.desktop
+audio/flac=audacious.desktop
+video/mp4=celluloid.desktop
+video/x-matroska=celluloid.desktop
+video/webm=celluloid.desktop
+video/x-msvideo=celluloid.desktop
+application/msword=abiword.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=abiword.desktop
+application/vnd.ms-excel=gnumeric.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=gnumeric.desktop
+text/plain=mousepad.desktop
+
+[Added Associations]
+text/html=firefox-esr.desktop;
+inode/directory=pcmanfm.desktop;
+application/pdf=evince.desktop;

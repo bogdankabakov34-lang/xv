@@ -1,0 +1,3 @@
+#!/bin/sh
+# XV Linux: вход в установщик под root.
+exec sudo /usr/local/lib/xv/install-to-disk.sh "$@"

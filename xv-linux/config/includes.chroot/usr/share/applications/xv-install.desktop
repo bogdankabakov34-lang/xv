@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=XV — Установить на диск
+Comment=Установить XV Linux на жёсткий диск (сотрёт выбранный диск!)
+Exec=lxterminal --title="XV Linux — Установка на диск" -e xv-install
+Icon=xv-linux
+Terminal=false
+Categories=System;
+Keywords=xv;install;установка;диск;
+StartupNotify=true

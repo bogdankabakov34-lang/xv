@@ -1,0 +1,188 @@
+# XV Linux 1.0 (i386) — пакеты живой системы и установленной системы.
+# Порядок не важен. Комментарии не должны начинаться с пробела до # внутри строки пакета.
+# Сознательно НЕТ: systemd, GNOME Shell, KDE Plasma, LibreOffice, snapd, flatpak.
+# Они не влезают ни в 128 МБ RAM, ни в образ ~1 ГБ. Их заменяют лёгкие аналоги ниже.
+
+# --- База Debian i386, sysvinit, live ---
+sysvinit-core
+initramfs-tools
+live-boot
+live-config
+bash
+sudo
+dialog
+yad
+locales
+console-setup
+keyboard-configuration
+dbus
+udev
+util-linux
+
+# --- Ядро и прошивки старого железа (PAE нужен почти всем CPU после Pentium III) ---
+linux-image-686-pae
+firmware-atheros
+firmware-realtek
+firmware-iwlwifi
+firmware-brcm80211
+firmware-libertas
+
+# --- Загрузчик и установщик на диск ---
+syslinux
+syslinux-utils
+isolinux
+mbr
+squashfs-tools
+parted
+dosfstools
+ntfs-3g
+cryptsetup
+
+# --- Консольные утилиты полной системы ---
+curl
+wget
+git
+python3
+python3-pip
+openssh-client
+rsync
+unzip
+p7zip-full
+unrar-free
+htop
+mc
+tmux
+vim-tiny
+nano
+iw
+ethtool
+acpi
+smartmontools
+lm-sensors
+
+# --- Графический стек: Xorg только с нужными драйверами ---
+xorg
+xserver-xorg-video-all
+xserver-xorg-input-all
+libgl1-mesa-dri
+x11-utils
+x11-xkb-utils
+xbacklight
+wmctrl
+xdotool
+
+# --- Шрифты: кириллица обязательна, латиница красивая, эмодзи не ломают интерфейс ---
+fonts-inter
+fonts-liberation2
+fonts-dejavu-core
+fonts-crosextra-carlito
+fonts-noto-color-emoji
+
+# --- Оформление: Arc-Dark + Papirus + фирменная тема XV для Openbox ---
+arc-theme
+papirus-icon-theme
+
+# --- Рабочее окружение: Openbox + tint2 + LXDM (проектный idle ~70-95 МБ) ---
+openbox
+obconf
+tint2
+lxdm
+lxpolkit
+lxappearance
+pcmanfm
+gvfs-backends
+udisks2
+lxterminal
+nitrogen
+rofi
+conky-std
+scrot
+gsimplecal
+lxrandr
+pasystray
+arandr
+
+# --- Системные tray-утилиты и управление железом ноутбука ---
+network-manager
+network-manager-gnome
+network-manager-openvpn
+openvpn
+wpasupplicant
+modemmanager
+usb-modeswitch
+ufw
+gufw
+pulseaudio
+pavucontrol
+alsa-utils
+xfce4-volumed-pulse
+xfce4-power-manager
+upower
+bluez
+blueman
+redshift
+redshift-gtk
+
+# --- Браузер и почта ---
+firefox-esr
+claws-mail
+hunspell-ru-ru
+hunspell-en-us
+
+# --- Офис лёгкого класса (LibreOffice не помещается в 1 ГБ ISO) ---
+abiword
+gnumeric
+
+# --- Графика и фото ---
+gimp
+mtpaint
+ristretto
+simple-scan
+sane-utils
+guvcview
+v4l-utils
+
+# --- Аудио и видео: mpv играет всё через ffmpeg, без тяжёлого VLC-клона ---
+mpv
+celluloid
+yt-dlp
+audacious
+audacious-plugins
+ffmpeg
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+gstreamer1.0-plugins-bad
+gstreamer1.0-plugins-ugly
+gstreamer1.0-libav
+gstreamer1.0-tools
+gstreamer1.0-pulseaudio
+
+# --- Документы и архивы ---
+evince
+file-roller
+
+# --- Текст, код и разработка ---
+mousepad
+geany
+
+# --- Файлы, диски и обслуживание системы ---
+synaptic
+gparted
+baobab
+gnome-disk-utility
+chrony
+earlyoom
+avahi-daemon
+
+# --- Сеть, принтеры и сканеры ---
+cups
+cups-filters
+cups-pdf
+foomatic-db-compressed-ppds
+system-config-printer
+smbclient
+nfs-common
+sshfs
+
+# --- Мелочи для завершённости ---
+galculator

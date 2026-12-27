@@ -1,0 +1,42 @@
+#!/bin/sh
+# XV Linux: ужимаем образ до ~1 ГБ, не ломая русскую локаль.
+# Оставляем только ru + en локали/страницы man, документацию без HTML-примеров,
+# чистим apt-кэши и pycache. Кириллица и русский интерфейс сохраняются полностью.
+set -e
+
+export DEBIAN_FRONTEND=noninteractive
+
+# Locale files: только русская и английская ветки.
+if [ -d /usr/share/locale ]; then
+	find /usr/share/locale -mindepth 1 -maxdepth 1 -type d \
+		! -name 'ru' ! -name 'ru_*' ! -name 'en' ! -name 'en_*' ! -name 'C' \
+		-exec rm -rf {} + 2>/dev/null || true
+fi
+
+# Страницы man на других языках убираем, русские и английские оставляем.
+if [ -d /usr/share/man ]; then
+	find /usr/share/man -mindepth 1 -maxdepth 1 -type d \
+		! -name 'man*' ! -name 'ru' ! -name 'en' ! -name 'en_*' \
+		-exec rm -rf {} + 2>/dev/null || true
+fi
+
+# Документацию чистим аккуратно: copyright по лицензии обязаны сохранить.
+if [ -d /usr/share/doc ]; then
+	find /usr/share/doc -type d -name examples -prune -exec rm -rf {} + 2>/dev/null || true
+	find /usr/share/doc -type f \( -name '*.html' -o -name '*.htm' -o -name '*.pdf' \) -delete 2>/dev/null || true
+	find /usr/share/doc -type f \( -iname 'README*' -o -iname 'CHANGELOG*' -o -iname 'NEWS*' \) -delete 2>/dev/null || true
+fi
+
+# Скомпилированные pyc не нужны: Python пересоберёт их под себя при первом запуске.
+find /usr/lib/python3* /usr/local/lib/python3* -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
+
+# Кэши apt и списки пакетов в образ не тащим: пользователь сделает apt update сам.
+apt-get clean >/dev/null 2>&1 || true
+rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+rm -rf /var/cache/man/* /var/cache/debconf/*-old 2>/dev/null || true
+
+# Машинные секреты в образ не попадают.
+rm -f /etc/machine-id
+touch /etc/machine-id
+rm -f /etc/ssh/ssh_host_* 2>/dev/null || true
+find /var/lib/dbus -name machine-id -delete 2>/dev/null || true

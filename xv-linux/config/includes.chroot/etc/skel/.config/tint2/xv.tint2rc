@@ -1,0 +1,169 @@
+# XV Linux tint2 panel — тёмная, нижняя, без анимаций. ~4-6 МБ RAM.
+# Документация tint2: man tint2rc
+
+# Панель
+panel_items = L T S B C
+panel_size = 100% 40
+panel_margin = 0 0
+panel_padding = 6 4 6
+panel_position = bottom center horizontal
+panel_layer = top
+panel_monitor = all
+window_name =
+autohide = 0
+autohide_show_timeout = 0.5
+autohide_hide_timeout = 0.1
+autohide_height = 4
+strut_policy = follow_size
+panel_background_id = 1
+wm_menu = 1
+
+# Фоны: 1 — панель, 2 — активная задача, 3 — обычная задача, 4 — фон задач
+background_color = #0b1728 88
+background_color_hover = #0b1728 88
+border_color = #155e63 100
+border_color_hover = #155e63 100
+border_width = 1
+border_sides = T
+border_radius = 0
+background_color1 = #155e63 100
+background_color1_hover = #1f8a80 100
+border_color1 = #2dd4bf 100
+border_color1_hover = #2dd4bf 100
+border_width1 = 1
+border_radius1 = 4
+background_color2 = #101c2c 70
+background_color2_hover = #16283f 85
+border_color2 = #24344a 60
+border_color2_hover = #24344a 80
+border_width2 = 1
+border_radius2 = 4
+background_color3 = #101c2c 40
+border_color3 = #000000 0
+border_width3 = 0
+border_radius3 = 0
+background_color4 = #7f1d1d 100
+background_color4_hover = #7f1d1d 100
+border_color4 = #f87171 100
+border_color4_hover = #f87171 100
+border_width4 = 1
+border_radius4 = 4
+shadow_color = #000000 0
+
+# Лаунчер слева
+launcher_tooltip = 1
+launcher_item_app = /usr/share/applications/firefox-esr.desktop
+launcher_item_app = /usr/share/applications/pcmanfm.desktop
+launcher_item_app = /usr/share/applications/lxterminal.desktop
+launcher_item_app = /usr/share/applications/abiword.desktop
+launcher_item_app = /usr/share/applications/xv-settings.desktop
+launcher_icon_size = 24
+launcher_icon_asb = 100 0 0
+launcher_icon_theme = Papirus-Dark
+launcher_icon_theme_override = 1
+launcher_apps_icon_size = 24
+launcher_apps_icon_asb = 100 0 0
+launcher_apps_icon_theme = Papirus-Dark
+launcher_apps_icon_theme_override = 1
+launcher_padding = 2 2 2
+launcher_background_id = 0
+launcher_background_hover_id = 0
+launcher_background_active_id = 0
+launcher_text = 0
+launcher_text_before = 0
+launcher_text_after = 0
+
+# Задачи
+taskbar_mode = single_desktop
+taskbar_padding = 4 2 4
+taskbar_background_id = 3
+taskbar_active_background_id = 1
+taskbar_name = 0
+taskbar_hide_if_empty = 0
+taskbar_hide_if_multiple_station = 0
+taskbar_name_padding = 6 4
+taskbar_name_background_id = 0
+taskbar_name_active_background_id = 0
+taskbar_name_font = Inter 9
+taskbar_name_font_color = #d7e5f2 100
+taskbar_name_active_font_color = #ffffff 100
+taskbar_distribute_children = 1
+taskbar_sort_order = none
+task_icon = 1
+task_text = 1
+task_icon_asb = 100 0 0
+task_text_indent = 4 4
+task_centered = 0
+task_maximum_size = 180 24
+task_padding = 4 2 4
+task_background_id = 2
+task_active_background_id = 1
+task_urgent_background_id = 4
+task_iconized_background_id = 2
+
+# Системный трей (звук, сеть, Bluetooth, питание)
+systray_padding = 4 2 4
+systray_background_id = 0
+systray_sort = ascending
+systray_icon_size = 20
+systray_icon_asb = 100 0 0
+systray_sticky = 1
+systray_name_background_id = 0
+systray_name_font = Inter 9
+systray_name_font_color = #d7e5f2 100
+
+# Батарея (значок и процент, только на ноутбуках)
+battery_tooltip = 1
+battery_low_status = 10
+battery_low_cmd = notify-send "XV Linux" "Батарея почти разряжена"
+battery_full_cmd = notify-send "XV Linux" "Батарея заряжена"
+battery_status = 1
+battery_time = 0
+battery_icon = 1
+battery_hide_if_no_battery = 1
+battery_sleep_interval = 60
+battery_padding = 4 3 4
+battery_background_id = 0
+battery_low_background_id = 0
+battery_font_color = #d7e5f2 100
+battery_font = Inter 9
+battery_media_player = 0
+
+# Часы справа. Клик — календарь gsimplecal, ПКМ — ничего (бережём RAM).
+time1_format = %H:%M
+time1_timezone = Europe/Samara
+time1_font = Inter 11
+time1_font_color = #eaf6ff 100
+time2_format = %d.%m.%y
+time2_timezone = Europe/Samara
+time2_font = Inter 8
+time2_font_color = #8296ad 100
+clock_padding = 4 2 6
+clock_background_id = 0
+clock_tooltip_command = gsimplecal
+clock_tooltip = 1
+clock_lclick_command = gsimplecal
+clock_rclick_command =
+clock_mclick_command =
+clock_uwait = 0
+clock_day_padding = 2
+clock_day_margin = 0
+clock_month_padding = 2
+clock_month_margin = 0
+clock_date_padding = 2
+clock_date_margin = 0
+clock_show_day = 0
+clock_show_month = 0
+clock_align_center = 1
+clock_date_align_center = 0
+clock_padding = 4 2 6
+
+# Шрифты и поведение
+font_shadow = 0
+mouse_hover_icon_asb = 120 0 5
+mouse_pressed_icon_asb = 80 0 -10
+mouse_normal_icon_asb = 100 0 0
+opaqueness = 85
+start_panel = 1
+hide_panel = 0
+hide_tip = 0

@@ -1,0 +1,58 @@
+#!/bin/sh
+# XV Linux: брендинг, русская локаль по умолчанию, клавиатура US/RU, часовой пояс.
+set -e
+
+export DEBIAN_FRONTEND=noninteractive
+
+cat > /usr/lib/os-release <<'EOF'
+PRETTY_NAME="XV Linux 1.0 (Volga)"
+NAME="XV Linux"
+VERSION_ID="1.0"
+VERSION="1.0 (Volga)"
+ID=xv
+ID_LIKE=debian
+HOME_URL="https://github.com/bogdankabakov34-lang/xv"
+SUPPORT_URL="https://github.com/bogdankabakov34-lang/xv"
+BUG_REPORT_URL="https://github.com/bogdankabakov34-lang/xv/issues"
+XV_CODENAME="Volga"
+EOF
+
+printf 'xv-linux\n' > /etc/hostname
+cat > /etc/issue <<'EOF'
+XV Linux 1.0 (Volga) \n \l
+
+EOF
+
+# Локали: русская основная, английская запасная. Другие языки мы вырезали хуком 0100.
+if command -v locale-gen >/dev/null 2>&1; then
+	sed -i \
+		-e 's/^# *ru_RU.UTF-8 UTF-8/ru_RU.UTF-8 UTF-8/' \
+		-e 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' \
+		/etc/locale.gen || true
+	locale-gen ru_RU.UTF-8 en_US.UTF-8 >/dev/null 2>&1 || true
+fi
+cat > /etc/default/locale <<'EOF'
+LANG=ru_RU.UTF-8
+LANGUAGE=ru:ru_RU:en
+LC_ALL=ru_RU.UTF-8
+EOF
+
+# Клавиатура: US + RU, переключение Alt+Shift (настраивается в autostart X-сессии).
+cat > /etc/default/keyboard <<'EOF'
+XKBMODEL="pc105"
+XKBLAYOUT="us,ru"
+XKBVARIANT=""
+XKBOPTIONS="grp:alt_shift_toggle"
+BACKSPACE="guess"
+EOF
+
+# Часовой пояс по умолчанию — Самара (проект родом отсюда). Меняется одной командой:
+# sudo cp /usr/share/zoneinfo/<ваш_город> /etc/localtime
+if [ -f /usr/share/zoneinfo/Europe/Samara ]; then
+	ln -sf /usr/share/zoneinfo/Europe/Samara /etc/localtime
+	printf 'Europe/Samara\n' > /etc/timezone
+fi
+
+# Маркеры живой сессии: установщик и welcome-app их используют.
+install -d /etc/xv
+printf 'live\n' > /etc/xv/session-type

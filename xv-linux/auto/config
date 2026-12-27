@@ -1,0 +1,35 @@
+#!/bin/sh
+# XV Linux 1.0 — конфигурация live-build.
+# Ключевые решения под ТЗ: i386 + 128 МБ RAM + 1.2 ГГц x2 + образ ~1 ГБ.
+set -e
+
+lb config noauto \
+	--architecture i386 \
+	--distribution bookworm \
+	--archive-areas "main contrib non-free-firmware" \
+	--mirror-bootstrap http://deb.debian.org/debian/ \
+	--mirror-chroot http://deb.debian.org/debian/ \
+	--mirror-binary http://deb.debian.org/debian/ \
+	--mirror-debian-installer http://deb.debian.org/debian/ \
+	--parent-mirror-bootstrap http://deb.debian.org/debian/ \
+	--parent-mirror-chroot http://deb.debian.org/debian/ \
+	--parent-mirror-binary http://deb.debian.org/debian/ \
+	--parent-mirror-debian-installer http://deb.debian.org/debian/ \
+	--security true \
+	--updates true \
+	--backports false \
+	--debian-installer none \
+	--init sysvinit \
+	--username live \
+	--hostname xv-linux \
+	--linux-flavours 686-pae \
+	--bootloader syslinux \
+	--binary-images iso-hybrid \
+	--compression xz \
+	--memtest none \
+	--apt-recommends false \
+	--checksums sha256 \
+	--iso-application "XV Linux 1.0 i386" \
+	--iso-volume "XV_LINUX_1_0_I386" \
+	--bootappend-live "quiet" \
+	"${@}"

@@ -1,0 +1,70 @@
+#!/bin/sh
+# XV Linux: Firefox ESR, прикрученный под 128 МБ RAM.
+# Дисковый кэш выключен, один процесс контента, программный рендер,
+# сессия пишется редко, телеметрия и Pocket отключены политиками.
+set -e
+
+install -d /usr/lib/firefox-esr/distribution \
+           /usr/lib/firefox-esr/defaults/pref \
+           /usr/lib/firefox-esr/browser/defaults/preferences
+
+# Один и тот же файл кладём в оба исторически используемых места:
+# дистрибутивы Firefox разных лет смотрят то в defaults/pref, то в browser/defaults/preferences, лишний файл безвреден.
+cat > /usr/lib/firefox-esr/defaults/pref/xv-lowmem.js <<'EOF'
+// XV Linux low-memory profile defaults (не трогать руками без причины).
+pref("browser.cache.disk.enable", false);
+pref("browser.cache.memory.capacity", 16384);
+pref("browser.cache.disk.capacity", 0);
+pref("browser.sessionstore.interval", 60000);
+pref("browser.sessionstore.max_tabs_undo", 0);
+pref("browser.sessionstore.max_windows_undo", 0);
+pref("browser.sessionstore.resume_from_crash", false);
+pref("browser.sessionstore.rollback.enabled", false);
+pref("dom.ipc.processCount", 1);
+pref("browser.tabs.remote.autostart", false);
+pref("gfx.webrender.software", true);
+pref("layers.acceleration.force-enabled", false);
+pref("gfx.canvas.accelerated", false);
+pref("image.mem.decode_only_once", true);
+pref("image.mem.min_cache_size", 65536);
+pref("media.cache_size", 8192);
+pref("network.predictor.enabled", false);
+pref("browser.urlbar.speculativeConnect.enabled", false);
+pref("prefetching.enabled", false);
+pref("network.prefetch-next", false);
+pref("javascript.options.mem.high_water_mark", 256);
+pref("dom.max_script_run_time", 0);
+pref("extensions.pocket.enabled", false);
+pref("browser.newtabpage.activity-stream.feeds.topsites", false);
+pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("trailhead.firstrun.didSeeAboutWelcome", true);
+pref("browser.aboutwelcome.enabled", false);
+pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+EOF
+
+cat > /usr/lib/firefox-esr/distribution/policies.json <<'EOF'
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisablePocket": true,
+    "DisableFirefoxStudies": true,
+    "DisableFormHistory": false,
+    "DontCheckDefaultBrowser": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "OfferToSaveLogins": false,
+    "PromptForDownloadLocation": false,
+    "DisplayBookmarksToolbar": true,
+    "Homepage": "about:home",
+    "HomepageURL": "about:home",
+    "ShowHomeButton": true,
+    "DisableDeveloperTools": false,
+    "EnableTrackingProtection": true,
+    "Proxy": {"Mode": "system"}
+  }
+}
+EOF
+
+chmod 644 /usr/lib/firefox-esr/defaults/pref/xv-lowmem.js \
+          /usr/lib/firefox-esr/browser/defaults/preferences/xv-lowmem.js \
+          /usr/lib/firefox-esr/distribution/policies.json
