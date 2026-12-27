@@ -119,6 +119,20 @@ jobs:
           git commit -m "Build log for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
           git push origin build-logs --force
 
+      - name: Verify ISO boot structures
+        working-directory: xv-linux
+        run: |
+          file live-image-i386.hybrid.iso
+          xorriso -indev live-image-i386.hybrid.iso -report_el_torito as_mkisofs 2>/dev/null | head -20 || true
+          python3 - <<'PYEOF'
+          d = open("live-image-i386.hybrid.iso", "rb").read(512)
+          sig = d[510:512] == b"\x55\xaa"
+          ptype = d[446 + 4]
+          print(f"MBR sig={sig} partition1_type=0x{ptype:02x}")
+          if not sig or ptype == 0:
+              print("::warning::ISO has no hybrid MBR partition (CD El Torito boot OK, USB-HDD boot may fail)")
+          PYEOF
+
       - name: Report ISO size
         working-directory: xv-linux
         run: |

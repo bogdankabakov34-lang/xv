@@ -91,7 +91,33 @@ done
 if [ -z "$iso" ]; then
 	iso=$(ls -t live-image-*.iso 2>/dev/null | head -n 1 || true)
 fi
-[ -n "$iso" ] && [ -f "$iso" ] || { echo "ERROR: ISO не найден после сборки (ls live-image-*.iso)" >&2; exit 1; }
+if [ -z "$iso" ]; then
+	# noble lb_binary_iso при --build-with-chroot собирает ISO внутри chroot
+	# (genisoimage), файл лежит где-то под chroot/ — находим и выносим.
+	found=$(find chroot -name 'live-image-*.iso' 2>/dev/null | head -n 1)
+	[ -n "$found" ] || found=$(find chroot -name '*.iso' 2>/dev/null | head -n 1)
+	if [ -n "$found" ]; then
+		echo "ISO найден внутри chroot: $found (>=890 МБ genisoimage)"
+		mv "$found" live-image-i386.hybrid.iso
+		iso=live-image-i386.hybrid.iso
+	fi
+fi
+if [ -z "$iso" ] || [ ! -f "$iso" ]; then
+	echo "ERROR: ISO не найден после сборки. Поиск дал:" >&2
+	find . -maxdepth 3 -name '*.iso' 2>/dev/null | head -20 >&2
+	exit 1
+fi
+if [ "$iso" != "live-image-i386.hybrid.iso" ]; then
+	mv "$iso" live-image-i386.hybrid.iso
+	iso=live-image-i386.hybrid.iso
+fi
+echo "ISO: $iso"
+file "$iso" || true
+python3 - "$iso" <<'PYEOF' || true
+import sys
+d = open(sys.argv[1], "rb").read(512)
+print("MBR signature 55AA:", d[510:512] == b"\x55\xaa", "| partition1 type: 0x%02x" % d[450])
+PYEOF
 
 size_bytes=$(stat -c%s "$iso")
 size_mb=$((size_bytes / 1024 / 1024))
