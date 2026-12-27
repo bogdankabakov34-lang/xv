@@ -42,22 +42,33 @@ fi
 # падает на binary-стадии. Стейджим файлы явно из хостового syslinux-common
 # (или из шаблонов самого live-build, если пакет-бэкенд другой).
 stage_isolinux_host() {
-	src=""
-	for d in /usr/lib/syslinux/modules/bios /usr/share/live/build/bootloaders/isolinux; do
-		if [ -f "$d/isolinux.bin" ]; then
-			src="$d"
-			break
-		fi
-	done
-	if [ -z "$src" ]; then
+	# isolinux.bin и *.c32 могут лежать в разных местах хоста:
+	# Ubuntu: /usr/lib/ISOLINUX/isolinux.bin + /usr/lib/syslinux/modules/bios/*.c32
+	# Debian: /usr/lib/syslinux/modules/bios/isolinux.bin
+	find_host_file() {
+		for d in /usr/lib/ISOLINUX /usr/lib/syslinux/modules/bios \
+		         /usr/share/live/build/bootloaders/isolinux /usr/lib/syslinux; do
+			if [ -e "$d/$1" ]; then
+				printf '%s/%s' "$d" "$1"
+				return 0
+			fi
+		done
+		return 1
+	}
+	bin=$(find_host_file isolinux.bin) || bin=""
+	if [ -z "$bin" ]; then
 		echo "WARNING: не нашёл isolinux.bin на хосте сборки; binary_syslinux может упасть." >&2
 		return 0
 	fi
 	for dest in /root "${HOME:-/root}"; do
 		mkdir -p "$dest/isolinux" 2>/dev/null || continue
-		cp -aL "$src/isolinux.bin" "$dest/isolinux/" 2>/dev/null || true
-		cp -aL "$src"/*.c32 "$dest/isolinux/" 2>/dev/null || true
+		cp -aL "$bin" "$dest/isolinux/" 2>/dev/null || true
+		for c32 in vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32; do
+			src=$(find_host_file "$c32") || src=""
+			[ -n "$src" ] && cp -aL "$src" "$dest/isolinux/" 2>/dev/null || true
+		done
 	done
+	echo "Staged isolinux.bin ($bin) -> /root/isolinux/"
 }
 stage_isolinux_host
 

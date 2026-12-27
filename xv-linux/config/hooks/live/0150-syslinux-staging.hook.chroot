@@ -1,0 +1,12 @@
+#!/bin/sh
+# XV Linux: Ubuntu-версия lb_binary_syslinux ищет isolinux.bin/vesamenu.c32
+# в /root/isolinux. Внутри chroot (Debian bookworm) файлы лежат в
+# /usr/lib/syslinux/modules/bios/ — копируем их туда, куда смотрит скрипт.
+set -e
+
+mkdir -p /root/isolinux
+for f in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32; do
+	if [ -e "/usr/lib/syslinux/modules/bios/$f" ]; then
+		cp -aL "/usr/lib/syslinux/modules/bios/$f" /root/isolinux/ || true
+	fi
+done
