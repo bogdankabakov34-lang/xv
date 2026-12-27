@@ -21,7 +21,7 @@ lb config noauto \
 	--parent-mirror-debian-installer http://deb.debian.org/debian/ \
 	--security false \
 	--backports false \
-	--debian-installer none \
+	--debian-installer false \
 	--initsystem sysvinit \
 	--linux-flavours 686-pae \
 	--firmware-chroot false \
