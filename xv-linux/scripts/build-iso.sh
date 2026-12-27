@@ -82,7 +82,7 @@ echo "Собираю XV Linux 1.0 i386 (live-build)... Это займёт 10-30
 ./auto/build
 
 iso=""
-for cand in live-image-i386.hybrid.iso live-image-i386.iso; do
+for cand in live-image-i386.hybrid.iso live-image-i386.iso binary.hybrid.iso binary.iso; do
 	if [ -f "$cand" ]; then
 		iso="$cand"
 		break
