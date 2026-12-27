@@ -1,7 +1,7 @@
 #!/bin/sh
 # XV Linux 1.0 — конфигурация live-build.
 # Ключевые решения под ТЗ: i386 + 128 МБ RAM + 1.2 ГГц x2 + образ ~1 ГБ.
-# NB: опции --username и --updates не приняты некоторыми версиями live-build
+# NB: опции --username, --hostname и --updates не приняты некоторыми версиями live-build
 # (проверено на Ubuntu 24.04: "unrecognized option"). Поэтому live-пользователь
 # задаётся параметром ядра username=live (live-config), а updates-сьют включён по умолчанию.
 set -e
@@ -22,8 +22,6 @@ lb config noauto \
 	--backports false \
 	--debian-installer none \
 	--initsystem sysvinit \
-	--username live \
-	--hostname xv-linux \
 	--linux-flavours 686-pae \
 	--bootloader syslinux \
 	--binary-images iso-hybrid \
@@ -33,5 +31,5 @@ lb config noauto \
 	--checksums sha256 \
 	--iso-application "XV Linux 1.0 i386" \
 	--iso-volume "XV_LINUX_1_0_I386" \
-	--bootappend-live "quiet" \
+	--bootappend-live "quiet username=live hostname=xv-linux" \
 	"${@}"
