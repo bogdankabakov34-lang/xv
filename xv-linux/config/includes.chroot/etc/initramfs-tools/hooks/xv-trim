@@ -1,24 +1,73 @@
 #!/bin/sh
-# XV Linux: дополнительная обрезка initramfs под 128 МиБ RAM (страховка к
-# MODULES=dep). Berëm kak $1, так и DESTDIR, печатает диагностику в лог сборки.
+# XV Linux: жёсткая обрезка initramfs под загрузку в 128 МиБ RAM.
+# MODULES=most копирует ВСЁ дерево модулей (~57 МиБ после базовой обрезки,
+# распакованный initramfs ~86 МиБ -> ядро падает: "Initramfs unpacking
+# failed: write error"). Здесь остаётся только белый список поддеревьев,
+# нужных для загрузки live-системы с CD/USB; всё остальное ядро подгрузит
+# из squashfs уже после смены корня.
 D="${1:-$DESTDIR}"
-echo "XV-TRIM: start arg1=[$1] DESTDIR=[$DESTDIR] using=[$D]"
-if [ -n "$D" ] && [ -d "$D" ]; then
-	ls -la "$D" | head -20
-	echo "XV-TRIM: modules dirs:"
-	ls "$D/lib/modules" 2>/dev/null
-	ls "$D/usr/lib/modules" 2>/dev/null
-	echo "XV-TRIM: total before: $(du -sm "$D" 2>/dev/null | cut -f1) MB"
-	for root in "$D/lib/modules" "$D/usr/lib/modules"; do
-		[ -d "$root" ] || continue
-		find "$root" -type d \( \
-			-name gpu -o -name sound -o -name media -o -name staging \
-			-o -name wireless -o -name infiniband -o -name isdn -o -name iio \
-			-o -name mtd -o -name kvm -o -name virt -o -name bluetooth \
-			\) -print -exec rm -rf {} + 2>/dev/null || true
-	done
-	echo "XV-TRIM: total after:  $(du -sm "$D" 2>/dev/null | cut -f1) MB"
-else
+echo "XV-TRIM: start DESTDIR=[$D]"
+if [ -z "$D" ] || [ ! -d "$D" ]; then
 	echo "XV-TRIM: no valid DESTDIR, skip"
+	exit 0
 fi
+echo "XV-TRIM: total before: $(du -sm "$D" 2>/dev/null | cut -f1) MB"
+
+# hwdb.bin не нужен для загрузки (только красивые имена устройств)
+rm -f "$D/usr/lib/udev/hwdb.bin" "$D/etc/udev/hwdb.bin"
+
+# Корень дерева модулей (в DESTDIR lib -> usr/lib)
+MODROOT=""
+for cand in "$D"/usr/lib/modules/* "$D"/lib/modules/*; do
+	[ -d "$cand/kernel" ] && MODROOT="$cand" && break
+done
+
+if [ -n "$MODROOT" ]; then
+	K="$MODROOT/kernel"
+	# Верхний уровень: оставляем только arch block crypto drivers fs lib mm net
+	for d in "$K"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			arch|block|crypto|drivers|fs|lib|mm|net) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/: только загрузочные подсистемы
+	for d in "$K/drivers"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			ata|block|cdrom|firmware|hid|md|mmc|net|nvme|pci|scsi|usb|virtio) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/net/: только ethernet (wireless в initramfs не нужен)
+	for d in "$K/drivers/net"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			ethernet) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# fs/: только то, что нужно для live-образа и корня установленной системы
+	for d in "$K/fs"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			autofs4|ext2|ext4|fat|fuse|isofs|jbd2|nls|overlayfs|squashfs|vfat) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# net/: только базовый стек (PKI/проводная сеть для netboot)
+	for d in "$K/net"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			802|core|ethernet|ipv4|ipv6|llc) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# KVM в initramfs бесполезен
+	rm -rf "$K/arch/x86/kvm"
+else
+	echo "XV-TRIM: modules tree not found under $D"
+fi
+echo "XV-TRIM: total after:  $(du -sm "$D" 2>/dev/null | cut -f1) MB"
 exit 0
