@@ -21,7 +21,7 @@ ISO_CANDIDATES = ["live-image-i386.hybrid.iso", "binary.hybrid.iso"]
 MON = "/tmp/xv-qemu-mon.sock"
 SHOT = "/tmp/xv-shot.ppm"
 OUT_PNG = "xv-boot-screenshot.png"
-DEADLINE_S = 600          # общий бюджет теста, секунд
+DEADLINE_S = 900          # общий бюджет теста, секунд (TCG на 128 МиБ тормозит в разы)
 EARLY_DEADLINE_S = 90     # к этому времени меню загрузчика обязано появиться
 DESKTOP_MIN_T = 150       # раньше этого рабочий стол ещё не критерий
 NONBLACK_MIN = 0.20       # доля нечёрных пикселей для "картинка есть"
@@ -82,7 +82,7 @@ def frame_stats(w, h, rgb):
     colors = set()
     expected = w * h * 3
     if len(rgb) < expected:
-        return 0.0, [], ""
+        return 0.0, [], {"ctr": 0.0, "bot": 0.0, "top": 0.0, "cols": 0}
     x0, x1 = w * 3 // 10, w * 7 // 10
     y0, y1 = h * 3 // 10, h * 7 // 10
     y_bot = h * 94 // 100
@@ -105,9 +105,9 @@ def frame_stats(w, h, rgb):
             top_n += 1; top += nb
     def frac(a, n):
         return a / n if n else 0.0
-    regions = (f"ctr={frac(ctr, ctr_n):.2f} bot={frac(bot, bot_n):.2f} "
-               f"top={frac(top, top_n):.2f} cols={len(colors)}")
-    return (nonblack / total if total else 0.0), pts, regions
+    zones = {"ctr": frac(ctr, ctr_n), "bot": frac(bot, bot_n),
+             "top": frac(top, top_n), "cols": len(colors)}
+    return (nonblack / total if total else 0.0), pts, zones
 
 
 def mean_diff(a, b):
@@ -115,6 +115,32 @@ def mean_diff(a, b):
     if n == 0:
         return 0.0
     return sum(abs(a[i] - b[i]) for i in range(n)) / n
+
+
+def render_ascii(w, h, rgb, cols=96, rows=30):
+    """Грубая ASCII-картинка кадра для лога: видно панель/диалог/обои."""
+    chars = " .:-=+*#%@"
+    out = []
+    for ry in range(rows):
+        y0 = ry * h // rows
+        y1 = max(y0 + 1, (ry + 1) * h // rows)
+        line = []
+        for rx in range(cols):
+            x0 = rx * w // cols
+            x1 = max(x0 + 1, (rx + 1) * w // cols)
+            acc = 0
+            cnt = 0
+            for yy in range(y0, y1, 4):
+                base = yy * w * 3
+                for xx in range(x0, x1, 4):
+                    i = base + xx * 3
+                    if i + 2 < len(rgb):
+                        acc += rgb[i] + rgb[i + 1] + rgb[i + 2]
+                        cnt += 1
+            lum = acc / cnt / 3 if cnt else 0
+            line.append(chars[min(len(chars) - 1, int(lum / 256 * len(chars)))])
+        out.append("".join(line))
+    return "\n".join(out)
 
 
 def write_png(path, w, h, rgb):
@@ -227,6 +253,7 @@ def main():
     result = "timeout"
     last_text = ""
     getty_since = None
+    sample_no = 0
     try:
         # ждём, пока монитор поднимется
         for _ in range(20):
@@ -253,7 +280,12 @@ def main():
             w, h, rgb = parsed
             ratio, pts, regions = frame_stats(w, h, rgb)
             last_frame = (w, h, rgb)
-            print(f"[{t}s] frame {w}x{h} non-black={ratio:.2f} {regions}")
+            print(f"[{t}s] frame {w}x{h} non-black={ratio:.2f} ctr={regions['ctr']:.2f} bot={regions['bot']:.2f} top={regions['top']:.2f} cols={regions['cols']}")
+            sample_no += 1
+            if w >= 800 and sample_no % 8 == 1:
+                print(f"[{t}s] --- frame ascii ---")
+                print(render_ascii(w, h, rgb))
+                print(f"[{t}s] --- end ascii ---")
             if ratio >= NONBLACK_MIN:
                 if menu_pts is None:
                     menu_pts = pts
@@ -264,6 +296,15 @@ def main():
                     if diff >= DIFF_MIN:
                         result = "desktop"
                         break
+            # Тёмная тема может не набирать 20% нечёрных на исправной системе.
+            # Подпись настоящего десктопа: разрешение >=800, сотни цветов и
+            # активность по центру (диалог) или внизу (панель tint2).
+            # Загрузчик (640x480) сюда не попадает; чёрный корень X без
+            # сессии даёт cols<=20 при зонах 0.
+            if w >= 800 and regions["cols"] >= 300 and (regions["ctr"] >= 0.35 or regions["bot"] >= 0.60):
+                print(f"[{t}s] desktop zone signature: ctr={regions['ctr']:.2f} bot={regions['bot']:.2f} cols={regions['cols']}")
+                result = "desktop"
+                break
             if w == 720 and h == 400:
                 text = read_text_screen(mon)
                 if text and text != last_text:
@@ -305,6 +346,14 @@ def main():
             proc.wait(timeout=10)
         except Exception:
             proc.kill()
+
+    if last_frame and last_frame[0] >= 800:
+        try:
+            print("--- final frame ascii ---")
+            print(render_ascii(last_frame[0], last_frame[1], last_frame[2]))
+            print("--- end final frame ascii ---")
+        except Exception:
+            pass
 
     if last_frame:
         w, h, rgb = last_frame

@@ -3,7 +3,11 @@
 # Проверка: xv-lowmem-report покажет, сколько съела сессия целиком.
 
 # Обои (nitrogen помнит выбор в ~/.config/nitrogen)
-nitrogen --restore >/dev/null 2>&1 &
+if [ -f ~/.config/nitrogen/bg-saved.cfg ]; then
+	nitrogen --restore >/dev/null 2>&1 &
+else
+	nitrogen --set-centered /usr/share/wallpapers/xv-volga.png >/dev/null 2>&1 &
+fi
 
 # Панель и системные часы/конка
 tint2 -c ~/.config/tint2/xv.tint2rc >/dev/null 2>&1 &

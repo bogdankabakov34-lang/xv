@@ -36,6 +36,9 @@ dump_all() {
 		grep -E '\(EE\)' /var/log/Xorg.0.log 2>/dev/null | head -20
 		echo "--- Xorg.0.log (tail) ---"
 		tail -25 /var/log/Xorg.0.log 2>/dev/null
+		echo "--- Xorg user log ---"
+		ls -la /home/live/.local/share/xorg/ 2>/dev/null
+		tail -30 /home/live/.local/share/xorg/Xorg.0.log 2>/dev/null
 		echo "--- .xsession-errors ---"
 		tail -40 /home/live/.xsession-errors 2>/dev/null
 		echo "--- xsessions ---"
