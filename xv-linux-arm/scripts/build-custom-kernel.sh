@@ -14,12 +14,13 @@
 #   4) собирает zImage+DTB+модули и пакует .deb вручную (control/postinst — от оригинала)
 #      с ТЕМИ ЖЕ Package/Version/KERNELRELEASE, что у Debian
 #      (+deb13-armmp и т.п.), Architecture=armhf;
-#   5) кладёт .deb в config/packages.chroot/ — live-build поставит его вместо
-#      зеркального (та же версия уже установлена = apt доволен), а lb_binary
-#      скопирует именно наши vmlinuz/initrd/DTB.
+#   5) кладёт .deb в config/includes.chroot/tmp/ — хук 0060 переустанавливает его
+#      поверх зеркального пакета той же версии (dpkg reinstall), поэтому lb_binary
+#      копирует именно наши vmlinuz/initrd/DTB. (В config/packages.chroot/ нельзя:
+#      live-build строит для локальных .deb подписанный репозиторий и падает на GPG.)
 #
 # Использование:  scripts/build-custom-kernel.sh [--force]
-# Пересборка пропускается, если .deb уже лежит в config/packages.chroot/.
+# Пересборка пропускается, если .deb уже лежит в config/includes.chroot/tmp/.
 # Нужны: gcc-arm-linux-gnueabihf (на не-armhf хосте), bc flex bison libssl-dev
 #        dpkg-dev wget xz-utils. На нативном armhf-хосте кросс не нужен.
 set -euo pipefail
@@ -27,7 +28,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_DIR="$(pwd)"
 
-OUTDIR="config/packages.chroot"
+OUTDIR="config/includes.chroot/tmp"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
 
@@ -151,7 +152,7 @@ rm -f "$built"
 dpkg-deb --build --root-owner-group "$STAGE" "$built"
 echo "Built custom kernel package: $built"
 
-# --- 5) в пакеты live-build --------------------------------------------------
+# --- 5) в includes.chroot для хука 0060 --------------------------------------------------
 cp "$built" "$REPO_DIR/$OUTDIR/"
 echo "Custom RTD1195 kernel .deb: $OUTDIR/$(basename "$built")"
 dpkg-deb -f "$REPO_DIR/$OUTDIR/$(basename "$built")" Package Version Architecture || true

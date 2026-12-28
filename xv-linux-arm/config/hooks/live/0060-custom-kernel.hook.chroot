@@ -1,0 +1,15 @@
+#!/bin/sh
+# XV Linux ARM (RTD1195): заменить штатное ядро Debian на custom (ARCH_REALTEK)
+# из /tmp/linux-image-*_armhf.deb (привезён через includes.chroot).
+# Custom-.deb имеет те же Package+Version+KERNELRELEASE, что зеркальный пакет,
+# поэтому это переустановка поверх: postinst заново строит initrd уже с нашими
+# модулями, а lb_binary_linux-image копирует наш vmlinuz (meta по версии совпадает).
+# .deb в config/packages.chroot/ НЕ кладём: live-build строит для локальных
+# пакетов подписанный GPG-репозиторий и падает на генерации ключа в chroot.
+set -e
+for deb in /tmp/linux-image-*_armhf.deb; do
+	[ -f "$deb" ] || continue
+	echo "Installing custom RTD1195 kernel: $deb"
+	apt-get install -y "$deb" || dpkg -i "$deb"
+	rm -f "$deb"
+done

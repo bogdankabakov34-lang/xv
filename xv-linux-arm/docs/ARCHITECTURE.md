@@ -24,8 +24,8 @@ ARMv4T/ARMv5, для Cortex-A7 он медленнее и не нужен; armhf
 Поэтому ядро для RTD1195 собирается отдельно: `scripts/build-custom-kernel.sh`
 берёт версию и .config у штатного trixie `linux-image-armmp`, включает
 `CONFIG_ARCH_REALTEK=y` и собирает .deb с теми же Package/Version, что у
-Debian — live-build ставит его из `config/packages.chroot/` вместо
-зеркального, и в образ попадают наши zImage/DTB/модули.
+Debian — хук `0060` переустанавливает его поверх зеркального пакета
+той же версии, и в образ попадают наши zImage/DTB/модули.
 
 В ядре есть две платы на RTD1195:
 

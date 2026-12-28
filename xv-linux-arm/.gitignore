@@ -21,3 +21,4 @@ __pycache__/
 
 # Своё ядро для RTD1195 (scripts/build-custom-kernel.sh) — артефакт сборки
 config/packages.chroot/*.deb
+config/includes.chroot/tmp/linux-image-*_armhf.deb

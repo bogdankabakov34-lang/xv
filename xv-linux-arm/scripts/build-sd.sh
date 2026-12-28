@@ -42,8 +42,8 @@ rm -rf binary
 
 # Своё ядро с CONFIG_ARCH_REALTEK: без него в образе нет DTB для RTD1195
 # (в Debian armmp платформа Realtek выключена в конфиге). Собирается один раз
-# в config/packages.chroot/*.deb; XV_SKIP_CUSTOM_KERNEL=1 — пропустить (пропадёт DTB).
-if [ "${XV_SKIP_CUSTOM_KERNEL:-0}" != "1" ] && ! ls config/packages.chroot/linux-image-*_armhf.deb >/dev/null 2>&1; then
+# в config/includes.chroot/tmp/*.deb (ставит хук 0060); XV_SKIP_CUSTOM_KERNEL=1 — пропустить (пропадёт DTB).
+if [ "${XV_SKIP_CUSTOM_KERNEL:-0}" != "1" ] && ! ls config/includes.chroot/tmp/linux-image-*_armhf.deb >/dev/null 2>&1; then
 	echo "Собираю custom kernel (multi_v7 + ARCH_REALTEK) — это 15-40 минут..."
 	./scripts/build-custom-kernel.sh
 fi
