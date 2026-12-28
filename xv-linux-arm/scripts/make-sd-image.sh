@@ -68,6 +68,19 @@ done
 [ "$found_dtb" = 1 ] || { echo "ERROR: no .dtb files found in squashfs" >&2; exit 1; }
 echo "DTB boards collected: $(find "$FATROOT/dtb" -name '*.dtb' | wc -l)"
 
+# Fallback: DTB могли лечь вне usr/lib/linux-image-* (например, /boot/dtb-* в bindeb-pkg).
+# Забираем все rtd1195-*.dtb из листинга squashfs по точным путям.
+unsquashfs -l "$SQ" 2>/dev/null | grep -E 'rtd1195[^ ]*\.dtb$' | while IFS= read -r fpath; do
+	[ -n "$fpath" ] || continue
+	unsquashfs -d "$WORK/rootfs" "$SQ" "$fpath" >/dev/null 2>&1 || true
+done
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	cp "$f" "$FATROOT/dtb/$(basename "$f")" 2>/dev/null || true
+done <<EOFRTD
+$(find "$WORK/rootfs" -name 'rtd1195*.dtb' 2>/dev/null)
+EOFRTD
+
 # --- Свой DTB платы (assets/dtb/*.dtb или XV_DTB) ---
 CUSTOM_DTB=""
 if [ -n "${XV_DTB:-}" ]; then

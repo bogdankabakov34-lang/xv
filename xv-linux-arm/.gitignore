@@ -18,3 +18,6 @@ config/build
 
 __pycache__/
 *.pyc
+
+# Своё ядро для RTD1195 (scripts/build-custom-kernel.sh) — артефакт сборки
+config/packages.chroot/*.deb

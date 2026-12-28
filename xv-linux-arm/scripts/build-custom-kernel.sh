@@ -1,0 +1,126 @@
+#!/bin/bash
+# XV Linux ARM (RTD1195): собирает СВОЁ ядро multi_v7 с CONFIG_ARCH_REALTEK=y.
+#
+# Зачем: ни в Debian bookworm (6.1), ни в trixie (6.12) ядро armmp не включает
+# платформу Realtek — DTB плат rtd1195-* в пакете просто нет, загрузиться
+# на RTD1195 нечем. Проверено сборкой (чекер падает на отсутствии
+# rtd1195-mele-x1000.dtb при 898 прочих DTB).
+#
+# Что делает:
+#   1) качает штатный linux-image-armmp из trixie (armhf) во временный apt-state,
+#      берёт из него точную версию (KERNELRELEASE/PKGVER) и готовый .config;
+#   2) качает апстрим-тарбол того же апстрим-номера с kernel.org;
+#   3) включает ARCH_REALTEK, отключает подпись модулей/BTF/WERROR под кросс;
+#   4) собирает bindeb-pkg с ТЕМИ ЖЕ Package/Version/KERNELRELEASE, что у Debian
+#      (+deb13-armmp и т.п.), Architecture=armhf;
+#   5) кладёт .deb в config/packages.chroot/ — live-build поставит его вместо
+#      зеркального (та же версия уже установлена = apt доволен), а lb_binary
+#      скопирует именно наши vmlinuz/initrd/DTB.
+#
+# Использование:  scripts/build-custom-kernel.sh [--force]
+# Пересборка пропускается, если .deb уже лежит в config/packages.chroot/.
+# Нужны: gcc-arm-linux-gnueabihf (на не-armhf хосте), bc flex bison libssl-dev
+#        dpkg-dev wget xz-utils. На нативном armhf-хосте кросс не нужен.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+REPO_DIR="$(pwd)"
+
+OUTDIR="config/packages.chroot"
+FORCE=0
+[ "${1:-}" = "--force" ] && FORCE=1
+
+existing=$(ls "$OUTDIR"/linux-image-*_armhf.deb 2>/dev/null | head -n 1 || true)
+if [ -n "$existing" ] && [ "$FORCE" != 1 ]; then
+	echo "Custom kernel .deb already present: $existing (use --force to rebuild)"
+	exit 0
+fi
+
+# --- инструменты ------------------------------------------------------------
+need=""
+for c in wget xz tar dpkg-deb dpkg-gencontrol make bc flex bison; do
+	command -v "$c" >/dev/null 2>&1 || need="$need $c"
+done
+HOST_ARCH=$(dpkg --print-architecture 2>/dev/null || echo unknown)
+if [ "$HOST_ARCH" != "armhf" ]; then
+	command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1 || need="$need arm-linux-gnueabihf-gcc"
+fi
+if [ -n "$need" ]; then
+	cat >&2 <<EOF
+Не хватает инструментов сборки ядра:$need
+
+sudo apt install gcc-arm-linux-gnueabihf bc flex bison libssl-dev dpkg-dev wget xz-utils
+EOF
+	exit 1
+fi
+CROSS_COMPILE=""
+[ "$HOST_ARCH" != "armhf" ] && CROSS_COMPILE="arm-linux-gnueabihf-"
+
+WORK="${XV_KERNEL_WORK:-/tmp/xv-custom-kernel}"
+mkdir -p "$WORK" "$OUTDIR"
+cd "$WORK"
+
+# --- 1) штатный .deb Debian trixie armhf -> версия + .config ----------------
+APTOPT="-o Dir::State=$WORK/apt-state -o Dir::Cache=$WORK/apt-cache -o Dir::Etc::sourcelist=$WORK/sources.list -o Dir::Etc::sourceparts=- -o APT::Architecture=armhf"
+mkdir -p "$WORK/apt-state/lists/partial" "$WORK/apt-cache/archives/partial"
+printf 'deb http://deb.debian.org/debian trixie main contrib non-free-firmware\ndeb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware\n' > "$WORK/sources.list"
+apt-get $APTOPT update -qq
+debfile=$(apt-get $APTOPT download linux-image-armmp --print-uris 2>/dev/null | sed -n "s/.*'.*\/\([^']*linux-image-[^']*_armhf.deb\)'.*/\1/p" | head -n 1)
+if [ -z "$debfile" ]; then
+	apt-get $APTOPT download linux-image-armmp
+	debfile=$(ls linux-image-*_armhf.deb | head -n 1)
+else
+	wget -q "http://deb.debian.org/debian/pool/main/l/linux/$debfile" -O "$debfile" || apt-get $APTOPT download linux-image-armmp
+fi
+[ -n "$debfile" ] && [ -f "$debfile" ] || { echo "ERROR: не удалось скачать linux-image-armmp из trixie" >&2; exit 1; }
+
+fname=$(basename "$debfile")
+KREL=${fname#linux-image-}; KREL=${KREL%%_*}              # 6.12.41+deb13-armmp
+PKGVER=${fname#*_}; PKGVER=${PKGVER%%_*}                   # 6.12.41-1
+UPSTREAM=${KREL%%+*}                                       # 6.12.41
+LOCALVER=${KREL#"$UPSTREAM"}                               # +deb13-armmp
+echo "Debian kernel: KERNELRELEASE=$KREL PKGVER=$PKGVER upstream=$UPSTREAM localver=$LOCALVER"
+
+dpkg-deb --fsys-tarfile "$debfile" | tar -x ./boot/config-"$KREL" -O > .config-base 2>/dev/null \
+	|| dpkg-deb --fsys-tarfile "$debfile" | tar -tf - | grep "config-$KREL" >&2
+[ -s .config-base ] || { echo "ERROR: /boot/config-$KREL не найден в $debfile" >&2; exit 1; }
+
+# --- 2) апстрим-исходник той же версии --------------------------------------
+SRC="linux-$UPSTREAM"
+if [ ! -d "$SRC" ]; then
+	tarball="$SRC.tar.xz"
+	if [ ! -f "$tarball" ]; then
+		wget -q "https://cdn.kernel.org/pub/linux/kernel/v6.x/$tarball" \
+			|| wget -q "https://mirrors.edge.kernel.org/pub/linux/kernel/v6.x/$tarball" \
+			|| { echo "ERROR: не удалось скачать $tarball с kernel.org" >&2; exit 1; }
+	fi
+	tar -xf "$tarball"
+fi
+cd "$SRC"
+
+# --- 3) конфиг: Debian base + Realtek ---------------------------------------
+cp "$WORK/.config-base" .config
+scripts/config --enable ARCH_REALTEK \
+	--disable MODULE_SIG --disable DEBUG_INFO_BTF --disable WERROR \
+	--set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS ""
+make ARCH=arm ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} olddefconfig
+grep -q '^CONFIG_ARCH_REALTEK=y' .config || { echo "ERROR: CONFIG_ARCH_REALTEK не включился" >&2; exit 1; }
+echo "CONFIG_ARCH_REALTEK=y OK"
+
+# --- 4) сборка .deb ----------------------------------------------------------
+export LOCALVERSION="$LOCALVER"
+export KDEB_PKGVERSION="$PKGVER"
+export KBUILD_DEBARCH=armhf
+echo "Building kernel (this takes 15-40 minutes on CI)..."
+make -j"$(nproc)" ARCH=arm ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} bindeb-pkg
+
+built=$(ls ../linux-image-"$KREL"_"$PKGVER"_armhf.deb 2>/dev/null | head -n 1 || true)
+if [ -z "$built" ]; then
+	built=$(ls ../linux-image-*_armhf.deb 2>/dev/null | head -n 1 || true)
+fi
+[ -n "$built" ] || { echo "ERROR: собранный .deb не найден в $WORK" >&2; ls .. >&2; exit 1; }
+
+# --- 5) в пакеты live-build --------------------------------------------------
+cp "$built" "$REPO_DIR/$OUTDIR/"
+echo "Custom RTD1195 kernel .deb: $OUTDIR/$(basename "$built")"
+dpkg-deb -f "$REPO_DIR/$OUTDIR/$(basename "$built")" Package Version Architecture || true

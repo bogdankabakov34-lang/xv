@@ -18,12 +18,14 @@ ARMv4T/ARMv5, для Cortex-A7 он медленнее и не нужен; armhf
 
 ## Ядро и DTB: главная оговорка
 
-Эмпирически проверено сборкой: в конфиге ядра Debian **bookworm** (6.1)
-`CONFIG_ARCH_REALTEK` для armmp **выключен** — DTB плат rtd1195-* в пакете
-нет (898 других DTB multiplatform есть), поэтому базой выбран **trixie**
-(ядро 6.12). Если и в trixie платформа окажется выключена (чекер упадёт
-на отсутствии `rtd1195-mele-x1000.dtb`), следующий шаг — своё ядро multi_v7
-с `CONFIG_ARCH_REALTEK=y`, собираемое в CI как локальный .deb (см. ниже).
+Эмпирически проверено сборкой: `CONFIG_ARCH_REALTEK` выключен в конфиге
+ядра Debian **и в bookworm (6.1), и в trixie (6.12)** — DTB плат rtd1195-*
+в пакете `linux-image-armmp` нет (898 других DTB multiplatform есть).
+Поэтому ядро для RTD1195 собирается отдельно: `scripts/build-custom-kernel.sh`
+берёт версию и .config у штатного trixie `linux-image-armmp`, включает
+`CONFIG_ARCH_REALTEK=y` и собирает .deb с теми же Package/Version, что у
+Debian — live-build ставит его из `config/packages.chroot/` вместо
+зеркального, и в образ попадают наши zImage/DTB/модули.
 
 В ядре есть две платы на RTD1195:
 

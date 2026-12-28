@@ -55,8 +55,9 @@ make test    # статическая проверка + юнит-тесты (с
 
 # На x86-хосте для armhf-chroot нужен binfmt:
 sudo apt install live-build squashfs-tools dosfstools mtools e2fsprogs \
-                 util-linux xz-utils qemu-user-static binfmt-support
-make sd      # 15-40 минут -> xv-linux-rtd1195-armhf.img + .sha256
+                 util-linux xz-utils qemu-user-static binfmt-support \
+                 gcc-arm-linux-gnueabihf bc flex bison libssl-dev dpkg-dev wget
+make sd      # сначала своё ядро (15-40 мин, один раз), потом образ -> xv-linux-rtd1195-armhf.img
 ```
 
 Или через GitHub Actions: workflow **Build XV Linux ARM (RTD1195)**

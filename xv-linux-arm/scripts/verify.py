@@ -55,6 +55,7 @@ REQUIRED_FILES = [
     "auto/config", "auto/build", "auto/clean",
     "scripts/build-sd.sh", "scripts/make-sd-image.sh",
     "scripts/qemu-armhf-boot-test.sh", "scripts/check-packages-armhf.py",
+    "scripts/build-custom-kernel.sh",
     "assets/dtb/README.txt",
     "config/package-lists/xv.list.chroot",
     "config/archives/xv-security.list.chroot",
@@ -111,7 +112,7 @@ SH_SCRIPTS = [
 BASH_SCRIPTS = [
     INCLUDES / "usr/local/lib/xv/install-to-disk.sh",
     ROOT / "scripts/check-iso-contents.sh",
-    ROOT / "scripts/qemu-armhf-boot-test.sh",
+    ROOT / "scripts/qemu-armhf-boot-test.sh", ROOT / "scripts/build-custom-kernel.sh",
 ]
 
 
