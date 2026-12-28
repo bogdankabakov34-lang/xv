@@ -86,6 +86,13 @@ for nm, sz in e1 + e2:
     agg['/'.join(parts[:2]) if len(parts) >= 2 else nm] += sz
 for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:8]:
     print('DIR %d %s' % (v, k))
+agg3 = defaultdict(int)
+for nm, sz in e1 + e2:
+    parts = nm.split('/')
+    if len(parts) >= 3 and parts[0] == 'usr' and parts[1] == 'lib':
+        agg3[parts[2]] += sz
+for k, v in sorted(agg3.items(), key=lambda kv: -kv[1])[:6]:
+    print('DIR3 %d usr/lib/%s' % (v, k))
 PYEOF
 )
 	usz=$(echo "$initrd_out" | sed -n 's/^UNPACKED=//p')
