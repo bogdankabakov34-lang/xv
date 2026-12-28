@@ -68,8 +68,11 @@ mkdir -p "$WORK/apt-state/lists/partial" "$WORK/apt-cache/archives/partial"
 printf 'deb [trusted=yes] https://deb.debian.org/debian trixie main contrib non-free-firmware\ndeb [trusted=yes] https://deb.debian.org/debian-security trixie-security main contrib non-free-firmware\n' > "$WORK/sources.list"
 apt-get $APTOPT update -qq
 # Мета-пакет linux-image-armmp зависит от версионного linux-image-<KREL> — качаем именно его.
-versioned=$(apt-get $APTOPT show linux-image-armmp 2>/dev/null | sed -n 's/^Depends: \(linux-image-[^ ]*\).*/\1/p' | head -n 1)
-[ -n "$versioned" ] || { echo "ERROR: не нашлась зависимость мета-пакета linux-image-armmp" >&2; exit 1; }
+apt-get $APTOPT download linux-image-armmp
+metadeb=$(ls linux-image-armmp_*_armhf.deb 2>/dev/null | head -n 1 || true)
+[ -n "$metadeb" ] && [ -f "$metadeb" ] || { echo "ERROR: не удалось скачать мета-пакет linux-image-armmp" >&2; exit 1; }
+versioned=$(dpkg-deb -f "$metadeb" Depends | sed -n 's/^\([a-z0-9][a-z0-9.+-]*\) .*/\1/p' | head -n 1)
+[ -n "$versioned" ] || { echo "ERROR: в $metadeb нет зависимости вида linux-image-..." >&2; dpkg-deb -f "$metadeb" Depends >&2; exit 1; }
 echo "linux-image-armmp depends on: $versioned"
 apt-get $APTOPT download "$versioned"
 debfile=$(ls ${versioned}_*_armhf.deb 2>/dev/null | head -n 1 || true)
