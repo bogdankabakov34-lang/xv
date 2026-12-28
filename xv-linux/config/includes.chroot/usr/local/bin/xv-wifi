@@ -1,0 +1,77 @@
+#!/bin/sh
+# XV Linux: поиск Wi-Fi сетей и подключение — как выбор сети в Windows.
+# Сканирует эфир (nmcli rescan), показывает список SSID/сигнала/защиты,
+# по выбору спрашивает пароль (если сеть зашифрована) и подключается.
+set -u
+
+err() {
+	yad --error --title="XV Linux — Wi-Fi" --width=400 --text="$1" 2>/dev/null
+	exit 0
+}
+
+command -v yad >/dev/null 2>&1 || exec nm-connection-editor
+command -v nmcli >/dev/null 2>&1 || err "NetworkManager не установлен в этой системе."
+
+dev=$(nmcli -t -f DEVICE,TYPE device status 2>/dev/null | sed -n 's/^\([^:]*\):wifi$/\1/p' | head -n 1)
+[ -n "$dev" ] || err "Wi-Fi адаптер не найден. Подключите USB-адаптер или включите Wi-Fi переключателем (Fn+F5)."
+
+nmcli radio wifi on >/dev/null 2>&1 || true
+
+# Свежий скан эфира, а не кэш (занимает несколько секунд).
+nmcli device wifi rescan ifname "$dev" >/dev/null 2>&1 || true
+sleep 2
+
+list_file=$(mktemp)
+trap 'rm -f "$list_file"' EXIT
+
+# nmcli -t: поля через ':', ':' внутри SSID экранируется как '\:'.
+# Последние два поля — SIGNAL и SECURITY, всё перед ними — SSID.
+nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list ifname "$dev" 2>/dev/null | while IFS= read -r line; do
+	ssid=$(printf '%s' "$line" | sed -e 's/:[0-9][0-9]*:[^:]*$//' -e 's/\\:/:/g')
+	signal=$(printf '%s' "$line" | sed -n 's/.*:\([0-9][0-9]*\):[^:]*$/\1/p')
+	security=$(printf '%s' "$line" | sed -n 's/.*:[0-9][0-9]*:\([^:]*\)$/\1/p')
+	[ -n "$ssid" ] || continue
+	case "$security" in
+		-- | "") sec="открытая" ;;
+		*) sec="$security" ;;
+	esac
+	printf '%s|%s|%s\n' "$ssid" "${signal:-?}%" "$sec"
+done | sort -t'|' -k1,1 -u > "$list_file"
+
+[ -s "$list_file" ] || err "Сети Wi-Fi не найдены. Проверьте, что адаптер включён, и попробуйте ещё раз."
+
+choice=$(yad --list \
+	--title="XV Linux — Wi-Fi" \
+	--width=520 --height=340 --center \
+	--text="Доступные сети Wi-Fi (обновлено только что). Выберите сеть и нажмите «Подключить»." \
+	--column="Сеть" --column="Сигнал" --column="Защита" \
+	--button="Отмена:1" --button="Подключить:0" \
+	< "$list_file" 2>/dev/null | head -n 1) || exit 0
+
+[ -n "$choice" ] || exit 0
+ssid=$(printf '%s' "$choice" | cut -d'|' -f1)
+security=$(printf '%s' "$choice" | cut -d'|' -f3)
+[ -n "$ssid" ] || exit 0
+
+if [ "$security" = "открытая" ]; then
+	out=$(nmcli dev wifi connect "$ssid" ifname "$dev" 2>&1)
+	rc=$?
+else
+	pw=$(yad --form --title="XV Linux — Wi-Fi" --width=400 --center \
+		--text="Сеть «$ssid» защищена паролем. Введите пароль Wi-Fi:" \
+		--field="Пароль:H" 2>/dev/null | head -n 1)
+	[ -n "$pw" ] || exit 0
+	out=$(nmcli dev wifi connect "$ssid" password "$pw" ifname "$dev" 2>&1)
+	rc=$?
+fi
+
+if [ "$rc" -eq 0 ]; then
+	yad --info --title="XV Linux — Wi-Fi" --width=400 --center \
+		--text="Подключено к сети «$ssid»." 2>/dev/null
+else
+	yad --error --title="XV Linux — Wi-Fi" --width=460 --center \
+		--text="Не удалось подключиться к «$ssid».
+
+$(printf '%s' "$out" | tail -n 3)" 2>/dev/null
+fi
+exit 0

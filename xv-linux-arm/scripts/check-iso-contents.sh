@@ -145,7 +145,7 @@ has_content etc/inittab "ttyS0" "serial getty S0 in /etc/inittab (hook 0300)"
 # NB: passwordless sudo для live-пользователя создаёт live-config при загрузке
 # живой сессии (/etc/sudoers.d/live) — в squashfs его быть не должно.
 
-for s in xv-welcome xv-install xv-launch-browser xv-settings xv-about xv-screenshot xv-lowmem-report; do
+for s in xv-welcome xv-install xv-launch-browser xv-settings xv-wifi xv-about xv-screenshot xv-lowmem-report; do
 	hasx "usr/local/bin/$s" "$s"
 done
 

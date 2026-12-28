@@ -15,6 +15,7 @@ conky -c ~/.config/conky/xv.conf >/dev/null 2>&1 &
 
 # Сеть: только если NetworkManager реально поднялся
 sleep 1
+nmcli radio wifi on >/dev/null 2>&1 || true
 nm-applet >/dev/null 2>&1 &
 
 # Трей звука (громкость медиаклавишами крутит pactl из rc.xml Openbox)

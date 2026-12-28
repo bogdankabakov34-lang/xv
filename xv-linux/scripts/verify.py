@@ -109,6 +109,7 @@ SH_SCRIPTS = [
     INCLUDES / "usr/local/bin/xv-screenshot",
     INCLUDES / "usr/local/bin/xv-welcome",
     INCLUDES / "usr/local/bin/xv-settings",
+    INCLUDES / "usr/local/bin/xv-wifi",
     INCLUDES / "usr/local/bin/xv-install",
     INCLUDES / "usr/local/bin/xv-lowmem-report",
     INCLUDES / "usr/local/lib/xv/lowmem-report.sh",

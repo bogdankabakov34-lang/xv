@@ -5,36 +5,49 @@ set -u
 
 command -v yad >/dev/null 2>&1 || exec lxappearance
 
+launch() {
+	prog=$1
+	shift
+	if ! command -v "$prog" >/dev/null 2>&1; then
+		yad --error --title="XV Linux" --width=380 \
+			--text="Программа «$prog» не установлена в этой системе." 2>/dev/null
+		return 0
+	fi
+	"$prog" "$@" >/dev/null 2>&1 &
+}
+
 run_action() {
 	case "$1" in
-		"Оформление") lxappearance & ;;
-		"Экран") lxrandr & ;;
-		"Сеть и Wi-Fi") nm-connection-editor & ;;
-		"Звук") pavucontrol & ;;
-		"Питание") xfce4-power-manager-settings & ;;
-		"Bluetooth") blueman-manager & ;;
-		"Диски") gnome-disks & ;;
-		"Разделы диска") gparted & ;;
-		"Программы") synaptic-pkexec & ;;
-		"Принтеры") system-config-printer & ;;
-		"Файрвол") gufw & ;;
-		"Ночной режим экрана") redshift-gtk & ;;
-		"Отчёт о памяти") lxterminal -e /usr/local/lib/xv/lowmem-report.sh & ;;
-		"О системе") xv-welcome --force & ;;
-		"Установить на диск") lxterminal --title="XV Linux — Установка" -e xv-install & ;;
+		"Оформление") launch lxappearance ;;
+		"Экран") launch lxrandr ;;
+		"Сеть и Wi-Fi") launch xv-wifi ;;
+		"Звук") launch pavucontrol ;;
+		"Питание") launch xfce4-power-manager-settings ;;
+		"Bluetooth") launch blueman-manager ;;
+		"Диски") launch gnome-disks ;;
+		"Разделы диска") launch gparted ;;
+		"Программы") launch synaptic-pkexec ;;
+		"Принтеры") launch system-config-printer ;;
+		"Файрвол") launch gufw ;;
+		"Ночной режим экрана") launch redshift-gtk ;;
+		"Отчёт о памяти") launch lxterminal -e /usr/local/lib/xv/lowmem-report.sh ;;
+		"О системе") launch xv-welcome --force ;;
+		"Установить на диск") launch lxterminal --title="XV Linux — Установка" -e xv-install ;;
 		*) : ;;
 	esac
 }
 
 while :; do
+	# yad --list печатает выбранную строку целиком через '|': "Действие|Описание".
+	# Берём только первое поле — иначе ни один пункт в run_action не совпадает.
 	choice=$(yad --list \
 		--title="Настройки XV Linux" \
-		--width=600 --height=420 --center \
+		--width=620 --height=400 --center \
 		--text="Выберите пункт и нажмите «Открыть» (или дважды кликните строку)." \
 		--column="Действие" --column="Что делает" \
 		"Оформление" "Темы GTK, Openbox, шрифты и иконки" \
 		"Экран" "Разрешение и второй монитор (lxrandr)" \
-		"Сеть и Wi-Fi" "Подключения NetworkManager" \
+		"Сеть и Wi-Fi" "Поиск сетей и подключение (как в Windows)" \
 		"Звук" "Громкость и устройства (Pavucontrol)" \
 		"Питание" "Батарея, крышка, сон ноутбука" \
 		"Bluetooth" "Сопряжение и отключение адаптера" \
@@ -47,7 +60,7 @@ while :; do
 		"Отчёт о памяти" "Кто съел RAM, жив ли zram и earlyoom" \
 		"Установить на диск" "Запустить установщик XV Linux" \
 		"О системе" "Версия, требования, горячие клавиши" \
-		--button="Закрыть:1" --button="Открыть:0" 2>/dev/null | head -n 1) || exit 0
+		--button="Закрыть:1" --button="Открыть:0" 2>/dev/null | head -n 1 | cut -d'|' -f1) || exit 0
 
 	[ -n "$choice" ] || exit 0
 	run_action "$choice"
