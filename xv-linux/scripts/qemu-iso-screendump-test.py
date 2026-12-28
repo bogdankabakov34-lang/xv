@@ -68,21 +68,46 @@ def read_ppm(path):
 
 
 def frame_stats(w, h, rgb):
-    """Доля нечёрных пикселей и компактная выборка для сравнения кадров."""
+    """Доля нечёрных пикселей, выборка для сравнения и зоны кадра.
+
+    Зоны помогают отличить рабочий стол (панель tint2 внизу) от
+    greeter/login-окна LXDM (активность по центру) и от чёрного экрана,
+    когда скриншот нельзя показать человеку (CI без артефактов)."""
     step = 7
     pts = []
     nonblack = 0
     total = 0
+    ctr = bot = top = 0
+    ctr_n = bot_n = top_n = 0
+    colors = set()
     expected = w * h * 3
     if len(rgb) < expected:
-        return 0.0, []
+        return 0.0, [], ""
+    x0, x1 = w * 3 // 10, w * 7 // 10
+    y0, y1 = h * 3 // 10, h * 7 // 10
+    y_bot = h * 94 // 100
+    y_top = h * 6 // 100
     for p in range(0, expected, step * 3):
         r, g, b = rgb[p], rgb[p + 1], rgb[p + 2]
         total += 1
-        if r > 12 or g > 12 or b > 12:
-            nonblack += 1
+        nb = 1 if (r > 12 or g > 12 or b > 12) else 0
+        nonblack += nb
         pts.append((r + g + b) // 3)
-    return (nonblack / total if total else 0.0), pts
+        if len(colors) < 200000:
+            colors.add((r, g, b))
+        idx = p // 3
+        y, x = divmod(idx, w)
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            ctr_n += 1; ctr += nb
+        elif y >= y_bot:
+            bot_n += 1; bot += nb
+        elif y < y_top:
+            top_n += 1; top += nb
+    def frac(a, n):
+        return a / n if n else 0.0
+    regions = (f"ctr={frac(ctr, ctr_n):.2f} bot={frac(bot, bot_n):.2f} "
+               f"top={frac(top, top_n):.2f} cols={len(colors)}")
+    return (nonblack / total if total else 0.0), pts, regions
 
 
 def mean_diff(a, b):
@@ -226,9 +251,9 @@ def main():
                 time.sleep(5)
                 continue
             w, h, rgb = parsed
-            ratio, pts = frame_stats(w, h, rgb)
+            ratio, pts, regions = frame_stats(w, h, rgb)
             last_frame = (w, h, rgb)
-            print(f"[{t}s] frame {w}x{h} non-black={ratio:.2f}")
+            print(f"[{t}s] frame {w}x{h} non-black={ratio:.2f} {regions}")
             if ratio >= NONBLACK_MIN:
                 if menu_pts is None:
                     menu_pts = pts

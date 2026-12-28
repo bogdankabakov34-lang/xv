@@ -86,6 +86,24 @@ start_zram() {
 	if ! grep -qw zram /proc/modules 2>/dev/null; then
 		modprobe zram num_devices=1 2>/dev/null || modprobe zram 2>/dev/null || true
 	fi
+	# В ядрах 6.1+ устройство может отсутствовать: создаём через hot_add.
+	if [ ! -e /sys/block/zram0/disksize ] && [ -w /sys/class/zram-control/hot_add ]; then
+		echo 1 > /sys/class/zram-control/hot_add 2>/dev/null || true
+	fi
+	# Ждём ноду /dev/zram0: udev может отставать от init-скриптов.
+	if command -v udevadm >/dev/null 2>&1; then
+		udevadm settle --timeout=10 >/dev/null 2>&1 || true
+	fi
+	_i=0
+	while [ ! -e /dev/zram0 ] && [ "$_i" -lt 25 ]; do
+		if [ -e /sys/block/zram0/dev ] && [ ! -e /dev/zram0 ]; then
+			_mm=$(tr -d ' \n' < /sys/block/zram0/dev)
+			[ -n "$_mm" ] && mknod /dev/zram0 b "${_mm%%:*}" "${_mm##*:}" 2>/dev/null || true
+		fi
+		[ -e /dev/zram0 ] && break
+		sleep 0.2 2>/dev/null || sleep 1
+		_i=$((_i + 1))
+	done
 	if [ ! -e /sys/block/zram0/disksize ]; then
 		log_msg "zram device not found (kernel built without CONFIG_ZRAM?)"
 		return 0
@@ -108,10 +126,16 @@ start_zram() {
 		return 1
 	}
 
-	mkswap /dev/zram0 >/dev/null || true
-	swapon -p "$PRIORITY" /dev/zram0 || {
-		log_msg "swapon failed"
+	mkswap /dev/zram0 || {
+		log_msg "mkswap failed"
 		return 1
+	}
+	swapon -p "$PRIORITY" /dev/zram0 || {
+		sleep 1
+		swapon -p "$PRIORITY" /dev/zram0 || {
+			log_msg "swapon failed"
+			return 1
+		}
 	}
 	log_msg "active: ${size_mb} MB, algo=${algo:-default}, priority=${PRIORITY}"
 }
