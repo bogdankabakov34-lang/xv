@@ -10,7 +10,23 @@
 # live-пользователь задаётся параметром ядра username=live (live-config).
 set -e
 
-lb config noauto \
+# Кросс-сборка armhf с не-ARM хоста (amd64/arm64 CI): live-build без
+# --bootstrap-qemu-* просто ПРОПУСКАЕТ bootstrap для чужой архитектуры
+# ("skipping lb_bootstrap_debootstrap, foreign architecture(s)") и падает
+# уже в chroot-стадии. На нативном armhf-хосте флаги не нужны и не ставятся.
+QEMU_BOOTSTRAP_ARGS=""
+HOST_ARCH=$(dpkg --print-architecture 2>/dev/null || echo unknown)
+if [ "$HOST_ARCH" != "armhf" ]; then
+	if [ -x /usr/bin/qemu-arm-static ]; then
+		QEMU_BOOTSTRAP_ARGS="--bootstrap-qemu-arch armhf --bootstrap-qemu-static /usr/bin/qemu-arm-static"
+	else
+		echo "WARNING: qemu-arm-static not found; foreign armhf bootstrap will be skipped by live-build." >&2
+		echo "Install: sudo apt install qemu-user-static binfmt-support" >&2
+	fi
+fi
+
+# shellcheck disable=SC2086
+lb config noauto $QEMU_BOOTSTRAP_ARGS \
 	--architecture armhf \
 	--distribution bookworm \
 	--mode debian \

@@ -26,6 +26,10 @@ EOF
 	exit 1
 fi
 
+if [ "$(dpkg --print-architecture 2>/dev/null || echo unknown)" != "armhf" ] && [ ! -x /usr/bin/qemu-arm-static ]; then
+	echo "WARNING: нет /usr/bin/qemu-arm-static — кросс-сборка armhf не пройдёт (live-build пропустит bootstrap). Поставьте: sudo apt install qemu-user-static binfmt-support" >&2
+fi
+
 if ! python3 scripts/verify.py; then
 	echo "Статическая проверка не пройдена. Сначала почините конфиг (см. выше)." >&2
 	exit 1

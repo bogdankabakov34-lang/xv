@@ -159,6 +159,8 @@ def check_auto_config(text: str) -> list[str]:
         ("--apt-recommends false", "recommends must stay off to fit ~1 GiB"),
         ("--compression xz", "squashfs must use xz"),
         ("username=live", "live user should be 'live' (via bootappend; --username is not accepted by all live-build versions)"),
+        ("--bootstrap-qemu-arch armhf", "foreign bootstrap on non-armhf hosts needs qemu flags or live-build silently skips bootstrap"),
+        ("--bootstrap-qemu-static /usr/bin/qemu-arm-static", "qemu-user-static binary for armhf chroot execution during cross-build"),
     ]
     for needle, why in expectations:
         if needle not in text:
