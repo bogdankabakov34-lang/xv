@@ -55,7 +55,8 @@ if [ -f chroot/var/lib/dpkg/status ]; then
 	# lb_bootstrap_cache restore при старте lb build откатывает chroot из кэша,
 	# сделанного в конце lb bootstrap (ДО purge) — кэш сносим, чтобы не откатило.
 	echo "Bootstrap cache contents before cleanup:"; ls -la cache .build 2>/dev/null | head -n 40 || true
-	find . -maxdepth 4 -name '*bootstrap_cache*' -delete 2>/dev/null || true
+	rm -rf cache/bootstrap
+	cp -a chroot cache/bootstrap
 	rm -f .build/bootstrap_cache.restore .build/bootstrap_cache.save 2>/dev/null || true
 fi
 ./auto/build
