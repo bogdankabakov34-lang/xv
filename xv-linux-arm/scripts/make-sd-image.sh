@@ -25,8 +25,8 @@ cd "$(dirname "$0")/.."
 
 IMG="${1:-xv-linux-rtd1195-armhf.img}"
 SQ=$(ls binary/live/filesystem.squashfs 2>/dev/null || true)
-KERNEL="${XV_KERNEL:-$(ls binary/live/vmlinuz binary/live/vmlinuz-* 2>/dev/null | head -n 1)}"
-INITRD="${XV_INITRD:-$(ls binary/live/initrd.img binary/live/initrd.img-* 2>/dev/null | head -n 1)}"
+KERNEL="${XV_KERNEL:-$(ls binary/live/vmlinuz binary/live/vmlinuz-* 2>/dev/null | head -n 1 || true)}"
+INITRD="${XV_INITRD:-$(ls binary/live/initrd.img binary/live/initrd.img-* 2>/dev/null | head -n 1 || true)}"
 [ -n "$SQ" ] && [ -f "$SQ" ] || { echo "ERROR: binary/live/filesystem.squashfs not found (сначала сборка: scripts/build-sd.sh)" >&2; exit 1; }
 [ -n "$KERNEL" ] && [ -f "$KERNEL" ] || { echo "ERROR: kernel not found (XV_KERNEL=$KERNEL)" >&2; exit 1; }
 [ -n "$INITRD" ] && [ -f "$INITRD" ] || { echo "ERROR: initrd not found (XV_INITRD=$INITRD)" >&2; exit 1; }
