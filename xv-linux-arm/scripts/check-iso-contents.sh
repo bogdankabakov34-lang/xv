@@ -149,7 +149,7 @@ for s in xv-welcome xv-install xv-launch-browser xv-settings xv-about xv-screens
 	hasx "usr/local/bin/$s" "$s"
 done
 
-has usr/bin/extlinux "extlinux binary (installer bootloader step)"
+has usr/bin/mkimage "mkimage (u-boot-tools, ARM bootloader tooling)"
 has_re "(usr/|)sbin/parted" "parted (installer partitioning)"
 has_re "(usr/|)sbin/mkfs.ext4" "mkfs.ext4 (installer formatting)"
 

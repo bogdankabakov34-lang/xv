@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # XV Linux ARM: проверка, что все пакеты из списка существуют в Debian
-# bookworm для armhf. Скачивает Packages-индексы с зеркал Debian и ищет
+# trixie для armhf. Скачивает Packages-индексы с зеркал Debian и ищет
 # имена там (работает на хосте любой архитектуры, без эмуляции).
 # Виртуальные пакеты (Provides:) учитываются отдельной таблицей ниже —
 # она дополняется по мере находок из CI.
@@ -9,8 +9,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-BASE = "http://deb.debian.org/debian/dists/bookworm"
-SECBASE = "http://deb.debian.org/debian-security/dists/bookworm-security/updates"
+BASE = "http://deb.debian.org/debian/dists/trixie"
+SECBASE = "http://deb.debian.org/debian-security/dists/trixie-security/updates"
 COMPONENTS = ["main", "contrib", "non-free-firmware"]
 
 # Пакеты, отсутствующие как реальные имена в индексах armhf, но
@@ -62,7 +62,7 @@ def main() -> int:
     if missing:
         print(f"MISSING ({len(missing)}): {', '.join(missing)}")
         return 1
-    print("all packages present in bookworm armhf indexes")
+    print("all packages present in trixie armhf indexes")
     return 0
 
 

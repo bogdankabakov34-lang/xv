@@ -1,4 +1,4 @@
 # XV Linux: security-обновления задаём вручную (см. --security false в auto/config).
 # live-build генерирует сьют "<distribution>/updates", а в актуальном Debian
 # он называется "<distribution>-security" (старый удалён, отдаёт 404).
-deb http://deb.debian.org/debian-security bookworm-security main contrib non-free-firmware
+deb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware

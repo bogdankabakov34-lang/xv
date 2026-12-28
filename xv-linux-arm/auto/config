@@ -28,7 +28,7 @@ fi
 # shellcheck disable=SC2086
 lb config noauto $QEMU_BOOTSTRAP_ARGS \
 	--architecture armhf \
-	--distribution bookworm \
+	--distribution trixie \
 	--mode debian \
 	--archive-areas "main contrib non-free-firmware" \
 	--mirror-bootstrap http://deb.debian.org/debian/ \

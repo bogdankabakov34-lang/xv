@@ -2,7 +2,7 @@
 """Static verification of the XV Linux build tree.
 
 Checks the things that must hold for the promised machine:
-  * armhf/Cortex-A7 (Realtek RTD1195 TV box), Debian bookworm, sysvinit, armmp (multi_v7) kernel
+  * armhf/Cortex-A7 (Realtek RTD1195 TV box), Debian trixie, sysvinit, armmp (multi_v7) kernel
   * no packages that blow the 128 MB / ~1 GiB budget (GNOME, KDE, LibreOffice...)
   * all mandatory low-memory components present (zram init, earlyoom, installer)
   * XML configs parse, shell scripts pass syntax check
@@ -149,7 +149,7 @@ def check_auto_config(text: str) -> list[str]:
     problems = []
     expectations = [
         ("--architecture armhf", "RTD1195 is 32-bit Cortex-A7 (ARMv7-A): Debian armhf, NOT arm64"),
-        ("--distribution bookworm", "base must be Debian bookworm"),
+        ("--distribution trixie", "base must be Debian trixie (kernel 6.12 armmp)"),
         ("--mode debian", "must build debian mode even on Ubuntu hosts (else security mirror becomes security.ubuntu.com)"),
         ("--security false", "live-build security suite template (<dist>/updates) is gone in current Debian; security comes from config/archives"),
         ("--initsystem sysvinit", "must use sysvinit, not systemd"),
