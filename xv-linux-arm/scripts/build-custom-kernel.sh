@@ -63,14 +63,16 @@ cd "$WORK"
 # --- 1) штатный .deb Debian trixie armhf -> версия + .config ----------------
 APTOPT="-o Dir::State=$WORK/apt-state -o Dir::Cache=$WORK/apt-cache -o Dir::Etc::sourcelist=$WORK/sources.list -o Dir::Etc::sourceparts=- -o APT::Architecture=armhf"
 mkdir -p "$WORK/apt-state/lists/partial" "$WORK/apt-cache/archives/partial"
-printf 'deb http://deb.debian.org/debian trixie main contrib non-free-firmware\ndeb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware\n' > "$WORK/sources.list"
+# [trusted=yes]: во временном apt-state нет keyring Debian (хост — Ubuntu/CI);
+# репозиторий только для скачивания версии/.config/.deb, ходим по https.
+printf 'deb [trusted=yes] https://deb.debian.org/debian trixie main contrib non-free-firmware\ndeb [trusted=yes] https://deb.debian.org/debian-security trixie-security main contrib non-free-firmware\n' > "$WORK/sources.list"
 apt-get $APTOPT update -qq
 debfile=$(apt-get $APTOPT download linux-image-armmp --print-uris 2>/dev/null | sed -n "s/.*'.*\/\([^']*linux-image-[^']*_armhf.deb\)'.*/\1/p" | head -n 1)
 if [ -z "$debfile" ]; then
 	apt-get $APTOPT download linux-image-armmp
 	debfile=$(ls linux-image-*_armhf.deb | head -n 1)
 else
-	wget -q "http://deb.debian.org/debian/pool/main/l/linux/$debfile" -O "$debfile" || apt-get $APTOPT download linux-image-armmp
+	wget -q "https://deb.debian.org/debian/pool/main/l/linux/$debfile" -O "$debfile" || apt-get $APTOPT download linux-image-armmp
 fi
 [ -n "$debfile" ] && [ -f "$debfile" ] || { echo "ERROR: не удалось скачать linux-image-armmp из trixie" >&2; exit 1; }
 
