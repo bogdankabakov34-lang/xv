@@ -76,15 +76,24 @@ def pump(timeout=0.5):
 def text():
     return buf.decode('utf-8', 'replace')
 
-def wait_for(pat, timeout, abort=None):
+def wait_for(pat, timeout, abort=None, poke=False):
     rx = re.compile(pat)
     end = time.time() + timeout
+    last_poke = 0.0
     while time.time() < end:
         t = text()
         if rx.search(t):
             return 'ok'
         if abort and re.search(abort, t):
             return 'abort'
+        if poke and time.time() - last_poke >= 10:
+            # getty печатает prompt один раз при старте; если мы подключились
+            # позже, prompt потерян. Пустая строка заставляет его перепечатать.
+            try:
+                s.sendall(b'\n')
+            except OSError:
+                pass
+            last_poke = time.time()
         pump(0.5)
     return 'timeout'
 
@@ -93,7 +102,7 @@ def send(line):
     time.sleep(0.3)
 
 # Фаза 1: загрузка до getty (или panic)
-phase = wait_for(r'login:', 300, abort=r'Kernel panic')
+phase = wait_for(r'login:', 300, abort=r'Kernel panic', poke=True)
 print(f'XVCTRL: boot phase result={phase}', flush=True)
 
 logged = False
@@ -121,6 +130,7 @@ if logged:
         "echo ===XV-DIAG4-XORG===; tail -50 /var/log/Xorg.0.log 2>/dev/null",
         "echo ===XV-DIAG5===; ls /usr/share/xsessions/ 2>/dev/null; ls -la /home/live 2>/dev/null | head -15; ls /var/log | tr '\\n' ' '; echo",
         "echo ===XV-DIAG6===; dmesg | grep -iE 'out of memory|killed process' | tail -5; echo ---; ls /tmp/.X11-unix/ 2>/dev/null",
+        "echo ===XV-DIAG7-XSESSION===; cat /proc/cmdline; tail -40 /home/live/.xsession-errors 2>/dev/null; ls -la /home/live/ | head -20",
     ]
     for i, c in enumerate(cmds):
         send(c + f'; echo __XV_END{i}__')
