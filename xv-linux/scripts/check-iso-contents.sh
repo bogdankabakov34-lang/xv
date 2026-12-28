@@ -34,25 +34,70 @@ if [ -f "$BIN/live/initrd.img" ] || ls "$BIN"/live/initrd.img-* >/dev/null 2>&1;
 initrd_file=$(ls "$BIN"/live/initrd.img "$BIN"/live/initrd.img-* 2>/dev/null | head -n 1)
 if [ -n "$initrd_file" ]; then
 	isz=$(stat -c%s "$initrd_file")
-	magic=$(head -c 4 "$initrd_file" | od -An -tx1 | tr -d ' \n')
-	case "$magic" in
-		1f8b*) decomp="zcat" ;;
-		28b552fd*) decomp="zstd -dc" ;;
-		fd377a58*) decomp="xz -dc" ;;
-		04224d18*) decomp="lz4 -dc" ;;
-		*) decomp="cat" ;;
-	esac
-	usz=$($decomp "$initrd_file" 2>/dev/null | wc -c)
-	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?} (magic=$magic via=$decomp)"
-	if [ -z "${usz:-}" ] || [ "$usz" = "0" ]; then
-		bad "cannot decompress initramfs to measure it (magic=$magic)"
-	elif [ "$usz" -gt 80000000 ]; then
+	initrd_out=$(python3 - "$initrd_file" <<'PYEOF' 2>/dev/null
+import sys, subprocess
+from collections import defaultdict
+data = open(sys.argv[1], 'rb').read()
+
+def parse_cpio(buf, off):
+    entries, pos, n = [], off, len(buf)
+    while pos + 110 <= n and buf[pos:pos+6] == b'070701':
+        hdr = buf[pos:pos+110]
+        try:
+            namesize = int(hdr[94:102], 16); filesize = int(hdr[54:62], 16)
+        except ValueError:
+            break
+        name = buf[pos+110:pos+110+max(namesize-1, 0)].decode('utf-8', 'replace')
+        pos = (pos + 110 + namesize + 3) & ~3
+        if name == 'TRAILER!!!':
+            return entries, (pos + filesize + 3) & ~3
+        entries.append((name, filesize))
+        pos = (pos + filesize + 3) & ~3
+    return entries, pos
+
+def decompress(tail):
+    if tail[:2] == b'\x1f\x8b': cmd = ['gzip', '-dc']
+    elif tail[:4] == b'\x28\xb5\x2f\xfd': cmd = ['zstd', '-dc']
+    elif tail[:6] == b'\xfd7zXZ\x00': cmd = ['xz', '-dc']
+    elif tail[:4] == b'\x04\x22\x4d\x18': cmd = ['lz4', '-dc']
+    else: return tail
+    return subprocess.run(cmd, input=tail, capture_output=True).stdout
+
+e1, end1 = parse_cpio(data, 0)
+e2, unp2 = [], 0
+magics = [b'070701', b'\x1f\x8b', b'\x28\xb5\x2f\xfd', b'\xfd7zXZ\x00', b'\x04\x22\x4d\x18']
+start = None
+for i in range(end1, min(len(data), end1 + 8192)):
+    if any(data[i:i+len(m)] == m for m in magics):
+        start = i; break
+if start is not None:
+    tail = data[start:]
+    if tail[:6] == b'070701':
+        e2, unp2 = parse_cpio(tail, 0)
+    else:
+        dec = decompress(tail)
+        e2, _ = parse_cpio(dec, 0)
+        unp2 = len(dec)
+print('UNPACKED=%d' % (end1 + unp2))
+print('FW=%d' % sum(1 for nm, _ in e1 + e2 if nm.startswith('lib/firmware/')))
+agg = defaultdict(int)
+for nm, sz in e1 + e2:
+    parts = nm.split('/')
+    agg['/'.join(parts[:2]) if len(parts) >= 2 else nm] += sz
+for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:8]:
+    print('DIR %d %s' % (v, k))
+PYEOF
+)
+	usz=$(echo "$initrd_out" | sed -n 's/^UNPACKED=//p')
+	fwcount=$(echo "$initrd_out" | sed -n 's/^FW=//p')
+	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?}"
+	echo "$initrd_out" | grep '^DIR' | sed 's/^DIR /    /'
+	if [ -z "${usz:-}" ] || [ "$usz" -le 0 ] 2>/dev/null; then
+		bad "cannot measure unpacked initramfs size"
+	elif [ "$usz" -gt 70000000 ]; then
 		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes (compressed $isz)"
 	fi
-	fwcount=$($decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)
-	echo "initramfs biggest dirs:"
-	$decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | awk -F/ '{print $1"/"$2}' | sort | uniq -c | sort -rn | head -8
-	if [ "${fwcount:-0}" -gt 0 ]; then
+	if [ "${fwcount:-1}" -gt 0 ]; then
 		warn "$fwcount firmware files inside initramfs (should be 0 for 128 MiB boot)"
 	else
 		ok "no firmware inside initramfs"

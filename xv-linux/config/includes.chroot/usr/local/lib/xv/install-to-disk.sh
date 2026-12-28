@@ -330,7 +330,7 @@ chroot "$TARGET" sh -c '
 msgbox "Пересобираю initramfs для установленной системы и ставлю загрузчик. Не выключайте машину."
 
 chroot "$TARGET" sh -c '
-	printf "MODULES=most\nCOMPRESS=zstd\n" > /etc/initramfs-tools/conf.d/xv
+	printf "MODULES=dep\nCOMPRESS=zstd\n" > /etc/initramfs-tools/conf.d/xv
 	update-initramfs -u -k all
 ' || die "Не удалось пересобрать initramfs (update-initramfs). Установка прервана до записи загрузчика; раздел с корнем можно посмотреть в GParted."
 

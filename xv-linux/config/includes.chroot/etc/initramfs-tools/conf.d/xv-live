@@ -1,3 +1,6 @@
-# XV Linux: предсказуемая сборка initramfs для live-образа.
-MODULES=most
+# XV Linux 1.0: минимальный initramfs, чтобы загружаться в 128 МиБ RAM.
+# MODULES=dep — только модули из /etc/initramfs-tools/modules и их зависимости
+# (MODULES=most даёт ~90 МиБ распакованного initramfs -> ядро падает с
+# "Initramfs unpacking failed: write error" на 128 МиБ).
+MODULES=dep
 COMPRESS=zstd
