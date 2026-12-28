@@ -143,6 +143,7 @@
   "xbacklight": 1,
   "xdotool": 1,
   "xorg": 1,
+  "xinit": 1,
   "xserver-xorg-input-all": 6,
   "yad": 2,
   "printer-driver-cups-pdf": 1,

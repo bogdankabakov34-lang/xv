@@ -302,6 +302,10 @@ rm -rf "$TARGET/lib/live" "$TARGET/usr/lib/live" "$TARGET/etc/live" \
 rm -f "$TARGET/etc/sudoers.d/live"* 2>/dev/null || true
 # Автологин был только у живой сессии: установленной системе он не нужен и небезопасен.
 sed -i '/^autologin=/d' "$TARGET/etc/lxdm/lxdm.conf" 2>/dev/null || true
+# tty7-автологин живой сессии на установленной системе не нужен: вход — через greeter LXDM.
+sed -i '/^7:2345:respawn:.*autologin/d' "$TARGET/etc/inittab" 2>/dev/null || true
+# В живой сессии lxdm отключён (X стартует через agetty+xinit); для greeter включаем обратно.
+chroot "$TARGET" update-rc.d lxdm defaults >/dev/null 2>&1 || true
 : > "$TARGET/etc/machine-id"
 
 # ---------------------------------------------------------------- пользователь

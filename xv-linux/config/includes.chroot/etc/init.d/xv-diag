@@ -27,7 +27,7 @@ dump_all() {
 		id live 2>&1
 		free -m 2>/dev/null
 		echo "--- ps comm ---"
-		ps -eo pid,ppid,user,comm 2>/dev/null | head -80
+		ps -eo pid,ppid,user,comm 2>/dev/null | head -150
 		echo "--- ps filtered ---"
 		ps aux 2>/dev/null | grep -E 'lxdm|Xorg|/X -|openbox|tint2|conky|getty|agetty' | grep -v grep
 		echo "--- lxdm.log (tail) ---"

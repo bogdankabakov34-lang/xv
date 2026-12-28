@@ -132,7 +132,10 @@ has_content() { # path pattern desc
 
 has_content etc/os-release "XV Linux" "os-release branding (hook 0400)"
 has_content etc/xv/session-type "^live$" "session-type marker = live (hook 0400)"
-has_content etc/lxdm/lxdm.conf "^autologin=live" "LXDM autologin for live user"
+if unsquashfs -cat "$SQ" etc/lxdm/lxdm.conf 2>/dev/null | grep -q '^autologin='; then bad "lxdm.conf must NOT contain autologin (LXDM autologin crashes; tty7 agetty is used)"; else ok "no lxdm autologin (tty7 agetty instead)"; fi
+has_content etc/inittab "autologin live" "tty7 agetty autologin for live session (hook 0300)"
+has_content etc/skel/.profile "xinit" "skel .profile starts X on tty7 in live session"
+hasx usr/bin/xinit "xinit binary (tty7 session launcher)"
 hasx etc/init.d/xv-zram "xv-zram init script"
 hasx etc/init.d/xv-diag "xv-diag init script"
 has_re "etc/rc2.d/S[0-9]+xv-zram" "xv-zram registered in rc2.d (hook 0300)"

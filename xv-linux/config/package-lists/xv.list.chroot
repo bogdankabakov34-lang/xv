@@ -66,6 +66,7 @@ lm-sensors
 
 # --- Графический стек: Xorg только с нужными драйверами ---
 xorg
+xinit
 xserver-xorg-video-all
 xserver-xorg-input-all
 libgl1-mesa-dri

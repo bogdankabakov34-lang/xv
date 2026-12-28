@@ -10,15 +10,17 @@ if command -v update-rc.d >/dev/null 2>&1; then
 	update-rc.d xv-diag defaults 2>/dev/null || true
 fi
 
-for svc in avahi-daemon cups bluetooth modemmanager saned cups-browsed; do
+# lxdm в живой сессии не нужен: X на tty7 стартует через agetty+xinit
+# (автологин LXDM падает). Установщик включит lxdm обратно для greeter.
+for svc in avahi-daemon cups bluetooth modemmanager saned cups-browsed lxdm; do
 	if [ -e "/etc/init.d/$svc" ]; then
 		update-rc.d -f "$svc" remove >/dev/null 2>&1 || true
 	fi
 done
 
-# LXDM, NetworkManager, chrony, earlyoom пакеты регистрируют сами.
+# NetworkManager, chrony, earlyoom пакеты регистрируют сами.
 # Страховочно убеждаемся, что ссылки для runlevel 2 на месте.
-for svc in lxdm NetworkManager chrony earlyoom; do
+for svc in NetworkManager chrony earlyoom; do
 	if [ -e "/etc/init.d/$svc" ] && [ ! -e "/etc/rc2.d/S*$svc" ]; then
 		update-rc.d "$svc" defaults >/dev/null 2>&1 || true
 	fi
@@ -27,6 +29,9 @@ done
 # Serial-getty: в Debian строка S0 в /etc/inittab закомментирована.
 # Включаем getty на ttyS0 (серийная консоль на железе + CI-диагностика).
 grep -q '^S0:' /etc/inittab 2>/dev/null || echo 'S0:2345:respawn:/sbin/getty -L ttyS0 115200 vt100' >> /etc/inittab
+# Живая сессия: автологин пользователя live на tty7; его ~/.profile (skel)
+# запускает xinit/openbox-session. Установщик строку из /etc/inittab удаляет.
+grep -q '^7:2345:respawn:.*autologin' /etc/inittab 2>/dev/null || echo '7:2345:respawn:/sbin/agetty --autologin live --noclear tty7 linux' >> /etc/inittab
 
 # Пользователь live создаётся уже при сборке: live-config в рантайме лишь
 # донастраивает автологин. Без него LXDM не может войти в сессию, а
