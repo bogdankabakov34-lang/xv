@@ -118,8 +118,8 @@ echo "CONFIG_ARCH_REALTEK=y OK"
 # (dpkg-checkbuilddeps) — обходим: собираем обычным make и пакуем .deb сами,
 # переиспользуя control и postinst от штатного .deb той же версии (версия
 # KERNELRELEASE совпадает байт-в-байт, postinst генерический).
-export LOCALVERSION="$LOCALVER"
-MAKE_ARGS="ARCH=arm LOCALVERSION=$LOCALVER"
+# LOCALVERSION только из .config (scripts/config выше): и .config, и аргумент make — kbuild сложит оба.
+MAKE_ARGS="ARCH=arm"
 [ -n "$CROSS_COMPILE" ] && MAKE_ARGS="$MAKE_ARGS CROSS_COMPILE=$CROSS_COMPILE"
 echo "Building kernel zImage+dtbs+modules (15-40 minutes on CI)..."
 make -j"$(nproc)" $MAKE_ARGS zImage dtbs modules
