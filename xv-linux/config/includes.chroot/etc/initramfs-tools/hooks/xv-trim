@@ -2,18 +2,11 @@
 # XV Linux: обрезаем initramfs под 128 МиБ RAM (иначе ядро падает:
 # "Initramfs unpacking failed: write error"). Для загрузки с CD/USB нужны
 # только хранилище/ФС/сеть-база; остальное подтянется из squashfs после старта.
-for d in "$DESTDIR"/usr/lib/modules/* "$DESTDIR"/lib/modules/*; do
-	[ -d "$d" ] || continue
-	rm -rf "$d/kernel/drivers/gpu" \
-	       "$d/kernel/sound" \
-	       "$d/kernel/drivers/media" \
-	       "$d/kernel/drivers/staging" \
-	       "$d/kernel/drivers/net/wireless" \
-	       "$d/kernel/drivers/infiniband" \
-	       "$d/kernel/drivers/isdn" \
-	       "$d/kernel/drivers/iio" \
-	       "$d/kernel/drivers/mtd" \
-	       "$d/kernel/arch/x86/kvm" \
-	       "$d/kernel/virt" 2>/dev/null || true
-done
+echo "XV-TRIM: modules before: $(du -sm "$DESTDIR"/usr/lib/modules "$DESTDIR"/lib/modules 2>/dev/null | awk '{s+=$1} END {print s+0}') MB"
+find "$DESTDIR" -path "*/modules/*/kernel/*" -type d \( \
+	-name gpu -o -name sound -o -name media -o -name staging \
+	-o -name wireless -o -name infiniband -o -name isdn -o -name iio \
+	-o -name mtd -o -name kvm -o -name virt \
+	\) -prune -exec rm -rf {} + 2>/dev/null || true
+echo "XV-TRIM: modules after:  $(du -sm "$DESTDIR"/usr/lib/modules "$DESTDIR"/lib/modules 2>/dev/null | awk '{s+=$1} END {print s+0}') MB"
 exit 0

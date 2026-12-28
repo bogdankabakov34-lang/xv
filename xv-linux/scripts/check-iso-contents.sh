@@ -34,21 +34,21 @@ if [ -f "$BIN/live/initrd.img" ] || ls "$BIN"/live/initrd.img-* >/dev/null 2>&1;
 initrd_file=$(ls "$BIN"/live/initrd.img "$BIN"/live/initrd.img-* 2>/dev/null | head -n 1)
 if [ -n "$initrd_file" ]; then
 	isz=$(stat -c%s "$initrd_file")
-	case "$(file -b "$initrd_file")" in
-		*gzip*) usz=$(zcat "$initrd_file" 2>/dev/null | wc -c) ;;
-		*Zstandard*) usz=$(zstd -dc "$initrd_file" 2>/dev/null | wc -c) ;;
-		*XZ*) usz=$(xz -dc "$initrd_file" 2>/dev/null | wc -c) ;;
-		*) usz="" ;;
+	magic=$(head -c 4 "$initrd_file" | od -An -tx1 | tr -d ' \n')
+	case "$magic" in
+		1f8b*) decomp="zcat" ;;
+		28b552fd*) decomp="zstd -dc" ;;
+		fd377a58*) decomp="xz -dc" ;;
+		04224d18*) decomp="lz4 -dc" ;;
+		*) decomp="cat" ;;
 	esac
-	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?}"
-	if [ -n "${usz:-}" ] && [ "$usz" -gt 85000000 ]; then
-		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes"
+	usz=$($decomp "$initrd_file" 2>/dev/null | wc -c)
+	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?} (magic=$magic via=$decomp)"
+	if [ -z "${usz:-}" ] || [ "$usz" = "0" ]; then
+		bad "cannot decompress initramfs to measure it (magic=$magic)"
+	elif [ "$usz" -gt 80000000 ]; then
+		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes (compressed $isz)"
 	fi
-	case "$(file -b "$initrd_file")" in
-		*Zstandard*) decomp="zstd -dc" ;;
-		*XZ*) decomp="xz -dc" ;;
-		*) decomp="zcat" ;;
-	esac
 	fwcount=$($decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)
 	echo "initramfs biggest dirs:"
 	$decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | awk -F/ '{print $1"/"$2}' | sort | uniq -c | sort -rn | head -8
