@@ -1,0 +1,23 @@
+#!/bin/sh
+# XV Linux: скриншоты без тяжёлых GUI.  xv-screenshot [select|full]
+set -e
+
+mode=${1:-full}
+dir="$HOME/Pictures"
+mkdir -p "$dir"
+file="$dir/$(date +%F_%H%M%S).png"
+
+case "$mode" in
+	select|-s|--select)
+		scrot -s "$file"
+		;;
+	*)
+		scrot "$file"
+		;;
+esac
+
+# Тихо кладём путь в буфер обмена, если доступен xclip/xsel от других программ.
+if command -v xclip >/dev/null 2>&1; then
+	printf '%s' "$file" | xclip -selection clipboard 2>/dev/null || true
+fi
+exit 0

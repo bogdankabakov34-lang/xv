@@ -1,0 +1,76 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          xv-diag
+# Required-Start:    $local_fs $remote_fs $network
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: XV boot diagnostics dump to serial console (xv-diag cmdline only)
+### END INIT INFO
+
+# XV Linux: диагностический дамп при загрузке, только если в командной строке
+# ядра есть токен xv-diag (CI в QEMU). В обычной системе скрипт выходит сразу
+# и ничего не делает. Два снимка: первый после появления сокета X, второй
+# через ~45 с (видно, ожил ли Xorg/LXDM/сессия).
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+
+[ "$1" = start ] || [ -z "$1" ] || exit 0
+grep -qw xv-diag /proc/cmdline 2>/dev/null || exit 0
+
+dump_all() {
+	_tag="$1"
+	{
+		echo "===== XV-DIAG $_tag $(date 2>/dev/null) ====="
+		echo "--- cmdline ---"
+		cat /proc/cmdline 2>/dev/null
+		echo "--- id live / free ---"
+		id live 2>&1
+		free -m 2>/dev/null
+		echo "--- ps comm ---"
+		ps -eo pid,ppid,user,comm 2>/dev/null | head -150
+		echo "--- ps filtered ---"
+		ps aux 2>/dev/null | grep -E 'lxdm|Xorg|/X -|openbox|tint2|conky|getty|agetty' | grep -v grep
+		echo "--- lxdm.log (tail) ---"
+		tail -40 /var/log/lxdm.log 2>/dev/null
+		echo "--- Xorg.0.log errors ---"
+		grep -E '\(EE\)' /var/log/Xorg.0.log 2>/dev/null | head -20
+		echo "--- Xorg.0.log (tail) ---"
+		tail -25 /var/log/Xorg.0.log 2>/dev/null
+		echo "--- Xorg user log ---"
+		ls -la /home/live/.local/share/xorg/ 2>/dev/null
+		tail -30 /home/live/.local/share/xorg/Xorg.0.log 2>/dev/null
+		echo "--- .xsession-errors ---"
+		tail -40 /home/live/.xsession-errors 2>/dev/null
+		echo "--- xsessions ---"
+		ls /usr/share/xsessions/ 2>/dev/null
+		echo "--- zram ---"
+		cat /proc/swaps 2>/dev/null
+		lsmod 2>/dev/null | grep zram
+		if [ "$_tag" = FIRST ]; then
+			echo "--- xv-zram trace ---"
+			sh -x /etc/init.d/xv-zram start 2>&1 | tail -40
+		fi
+		echo "--- oom ---"
+		dmesg 2>/dev/null | grep -iE 'out of memory|killed process|oom' | tail -5
+		echo "===== XV-DIAG $_tag END ====="
+	} > "/var/log/xv-diag-$_tag.log" 2>&1
+	for _d in /dev/ttyS0 /dev/ttyAMA0; do
+		[ -e "$_d" ] && cat "/var/log/xv-diag-$_tag.log" > "$_d" 2>/dev/null || true
+	done
+}
+
+(
+	_i=0
+	while [ ! -e /tmp/.X11-unix/X0 ] && [ "$_i" -lt 60 ]; do
+		sleep 2
+		_i=$((_i + 1))
+	done
+	sleep 12
+	dump_all FIRST
+	sleep 45
+	dump_all SECOND
+	for _d in /dev/ttyS0 /dev/ttyAMA0; do
+		[ -e "$_d" ] && echo "===== XV-DIAG END =====" > "$_d" 2>/dev/null || true
+	done
+) >/dev/null 2>&1 &
+exit 0

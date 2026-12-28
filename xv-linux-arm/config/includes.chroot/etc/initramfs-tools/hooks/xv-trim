@@ -1,0 +1,125 @@
+#!/bin/sh
+# XV Linux: жёсткая обрезка initramfs под загрузку в 128 МиБ RAM.
+# MODULES=most копирует ВСЁ дерево модулей; распакованный initramfs обязан
+# влезать рядом с ядром в 128 МиБ (иначе ядро падает на
+# "Initramfs unpacking failed: write error"). Остаётся только белый список
+# поддеревьев, нужных для загрузки live-системы с CD/USB; всё остальное
+# ядро подгрузит из squashfs уже после смены корня.
+D="${1:-$DESTDIR}"
+echo "XV-TRIM: start DESTDIR=[$D]"
+if [ -z "$D" ] || [ ! -d "$D" ]; then
+	echo "XV-TRIM: no valid DESTDIR, skip"
+	exit 0
+fi
+echo "XV-TRIM: total before: $(du -sm "$D" 2>/dev/null | cut -f1) MB"
+
+# hwdb не нужен для загрузки (только красивые имена устройств в udev)
+rm -rf "$D/usr/lib/udev/hwdb.bin" "$D/usr/lib/udev/hwdb.d" "$D/etc/udev/hwdb.bin" "$D/etc/udev/hwdb.d"
+
+# Корень дерева модулей (в DESTDIR lib -> usr/lib)
+MODROOT=""
+for cand in "$D"/usr/lib/modules/* "$D"/lib/modules/*; do
+	[ -d "$cand/kernel" ] && MODROOT="$cand" && break
+done
+
+if [ -n "$MODROOT" ]; then
+	K="$MODROOT/kernel"
+	# Верхний уровень: оставляем только arch block crypto drivers fs lib mm net
+	for d in "$K"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			arch|block|crypto|drivers|fs|lib|mm|net) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/: только загрузочные подсистемы
+	for d in "$K/drivers"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			ata|block|cdrom|firmware|hid|md|mmc|net|nvme|pci|scsi|usb|virtio) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/net/: только ethernet (wireless в initramfs не нужен)
+	for d in "$K/drivers/net"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			ethernet) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/net/ethernet/: только массовые вендоры на старом железе
+	for d in "$K/drivers/net/ethernet"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			atheros|broadcom|intel|marvell|nvidia|realtek|via) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# drivers/scsi/: вендорные HBA/SCSI-таргеты не нужны для загрузки с CD/USB;
+	# на верхнем уровне нужны scsi_mod/sd_mod/sr_mod (файлы, не каталоги)
+	for d in "$K/drivers/scsi"/*; do
+		[ -d "$d" ] || continue
+		echo "XV-TRIM rm $d"; rm -rf "$d"
+	done
+	rm -f "$K/drivers/scsi/st.ko" "$K/drivers/scsi/st.ko.xz" "$K/drivers/scsi/osst.ko" "$K/drivers/scsi/osst.ko.xz" \
+		"$K/drivers/scsi/ch.ko" "$K/drivers/scsi/ch.ko.xz" \
+		"$K/drivers/scsi/scsi_transport_iscsi.ko" "$K/drivers/scsi/scsi_transport_iscsi.ko.xz" \
+		"$K/drivers/scsi/scsi_transport_sas.ko" "$K/drivers/scsi/scsi_transport_sas.ko.xz" \
+		"$K/drivers/scsi/scsi_transport_spi.ko" "$K/drivers/scsi/scsi_transport_spi.ko.xz" \
+		"$K/drivers/scsi/scsi_transport_fc.ko" "$K/drivers/scsi/scsi_transport_fc.ko.xz"
+	# drivers/usb/: только core/host/storage/class (без gadget/typec/musb/...)
+	for d in "$K/drivers/usb"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			class|core|early|host|storage) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# fs/: только то, что нужно для live-образа и корня установленной системы
+	for d in "$K/fs"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			autofs4|ext2|ext4|fat|fuse|isofs|jbd2|nls|overlayfs|squashfs|vfat) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# net/: только базовый стек (проводная сеть для netboot)
+	for d in "$K/net"/*; do
+		[ -d "$d" ] || continue
+		case "$(basename "$d")" in
+			802|core|ethernet|ipv4|ipv6|llc) ;;
+			*) echo "XV-TRIM rm $d"; rm -rf "$d" ;;
+		esac
+	done
+	# net/ipv4/netfilter в initramfs не нужен
+	rm -rf "$K/net/ipv4/netfilter"
+	# crypto/: только хэши для проверки live-образа и метаданных ФС.
+	# Каталоги (async_tx, asymmetric_keys и т.п.) удаляем целиком.
+	deleted_crypto=0
+	for d in "$K/crypto"/*; do
+		[ -d "$d" ] && rm -rf "$d" && deleted_crypto=1
+	done
+	for f in "$K/crypto"/*.ko "$K/crypto"/*.ko.xz "$K/crypto"/*.ko.gz "$K/crypto"/*.ko.zst; do
+		[ -e "$f" ] || continue
+		case "$(basename "$f")" in
+			sha256_generic.ko*|sha512_generic.ko*|sha1_generic.ko*|crc32c_generic.ko*|crc32_generic.ko*|md5.ko*) ;;
+			*) rm -f "$f" ;;
+		esac
+	done
+	[ "$deleted_crypto" = 1 ] && echo "XV-TRIM: crypto subdirs removed"
+	# arch/x86/crypto: только crc32c-intel; KVM/microcode в initramfs не нужны
+	for f in "$K/arch/x86/crypto"/*.ko "$K/arch/x86/crypto"/*.ko.xz "$K/arch/x86/crypto"/*.ko.gz "$K/arch/x86/crypto"/*.ko.zst; do
+		[ -e "$f" ] || continue
+		case "$(basename "$f")" in
+			crc32c-intel.ko*) ;;
+			*) rm -f "$f" ;;
+		esac
+	done
+	rm -rf "$K/arch/x86/kvm"
+	find "$K/arch" -name "microcode*.ko*" -exec rm -f {} + 2>/dev/null || true
+else
+	echo "XV-TRIM: modules tree not found under $D"
+fi
+echo "XV-TRIM: total after:  $(du -sm "$D" 2>/dev/null | cut -f1) MB"
+exit 0

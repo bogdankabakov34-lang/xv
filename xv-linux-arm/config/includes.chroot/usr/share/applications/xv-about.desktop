@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=XV — О системе
+Comment=XV Linux 1.0 «Volga»: требования и возможности
+Exec=xv-about
+Icon=xv-linux
+Terminal=false
+Categories=System;Info;
+Keywords=xv;about;система;
+StartupNotify=false

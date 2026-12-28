@@ -1,0 +1,8 @@
+#!/bin/sh
+# XV Linux: вход в установщик под root.
+# Установщик использует dialog (нужен TTY): если терминала нет
+# (запуск из меню/лаунчера), открываем lxterminal сами.
+if [ ! -t 0 ] && [ -n "${DISPLAY:-}" ] && command -v lxterminal >/dev/null 2>&1; then
+	exec lxterminal --title="XV Linux — Установка на диск" -e sudo /usr/local/lib/xv/install-to-disk.sh "$@"
+fi
+exec sudo /usr/local/lib/xv/install-to-disk.sh "$@"

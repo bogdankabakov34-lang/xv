@@ -1,0 +1,18 @@
+/* XV Linux: бережные правки поверх Arc-Dark.
+   Главное на 128 МБ — никаких тяжёлых анимаций и теней, только аккуратный акцент. */
+@define-color xv_accent #2dd4bf;
+@define-color xv_accent_soft #155e63;
+
+selection, *:selected {
+  background-color: @xv_accent_soft;
+}
+
+headerbar button.suggested-action {
+  background-image: linear-gradient(to bottom, #1f8a80, #155e63);
+}
+
+scrollbar slider {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 4px;
+}

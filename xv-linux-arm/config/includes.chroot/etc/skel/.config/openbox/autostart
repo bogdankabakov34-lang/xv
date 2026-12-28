@@ -1,0 +1,38 @@
+#!/bin/sh
+# XV Linux autostart. Каждый апплет здесь дёшев по RAM; что дорого — не стартует само.
+# Проверка: xv-lowmem-report покажет, сколько съела сессия целиком.
+
+# Обои (nitrogen помнит выбор в ~/.config/nitrogen)
+if [ -f ~/.config/nitrogen/bg-saved.cfg ]; then
+	nitrogen --restore >/dev/null 2>&1 &
+else
+	nitrogen --set-centered /usr/share/wallpapers/xv-volga.png >/dev/null 2>&1 &
+fi
+
+# Панель и системные часы/конка
+tint2 -c ~/.config/tint2/xv.tint2rc >/dev/null 2>&1 &
+conky -c ~/.config/conky/xv.conf >/dev/null 2>&1 &
+
+# Сеть: только если NetworkManager реально поднялся
+sleep 1
+nm-applet >/dev/null 2>&1 &
+
+# Трей звука (громкость медиаклавишами крутит pactl из rc.xml Openbox)
+pasystray >/dev/null 2>&1 &
+
+# Ноутбук: батарея и крышка. На настольном ПК апплет просто молчит.
+xfce4-power-manager >/dev/null 2>&1 &
+
+# Агент polkit: без него GParted/диски/принтеры не спросят пароль, а просто упадут.
+lxpolkit >/dev/null 2>&1 &
+
+# Раскладка US/RU по Alt+Shift
+setxkbmap -layout us,ru -option grp:alt_shift_toggle >/dev/null 2>&1 &
+
+# Bluetooth-трей только при наличии адаптера в системе
+if [ -e /sys/class/bluetooth ]; then
+	blueman-applet >/dev/null 2>&1 &
+fi
+
+# Приветствие при первом входе (скрипт сам ставит маркер и больше не беспокоит)
+xv-welcome >/dev/null 2>&1 &

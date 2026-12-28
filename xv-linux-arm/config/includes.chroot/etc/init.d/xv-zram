@@ -1,0 +1,164 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          xv-zram
+# Required-Start:    $local_fs $remote_fs
+# Required-Stop:     $local_fs $remote_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: XV Linux zram swap (compressed RAM swap for low-memory PCs)
+### END INIT INFO
+
+# XV Linux: сжатая подкачка в RAM.
+# На машине со 128 МБ это разница между "браузер открылся" и "всё зависло":
+# страницы пережимаются в zram (lzo-r4) вместо того, чтобы убивать CPU на старом HDD.
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+DESC="XV zram swap"
+NAME=xv-zram
+DAEMON=/etc/init.d/xv-zram
+SCRIPTNAME=/etc/init.d/$NAME
+SIZE_MB=auto
+ALGO_PREFERENCE="lzo-r4 lzo lz4 zstd"
+PRIORITY=100
+
+[ -r /etc/default/xv-zram ] && . /etc/default/xv-zram
+
+# NB: НЕ сорсируем /lib/lsb/init-functions.sh: файла может не быть в образе,
+# а dash при ошибке '.' (special builtin) завершает скрипт даже с `|| true`.
+# LSB-функции здесь не нужны: log_msg свой, startpar и так печатает имя сервиса.
+
+log_msg() {
+	if command -v logger >/dev/null 2>&1; then
+		logger -t xv-zram "$1"
+	fi
+	echo "xv-zram: $1" >&2
+}
+
+ram_mb() {
+	# MemTotal в /proc/meminfo отдаётся в кибобайтах.
+	awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null
+}
+
+calc_size_mb() {
+	case "$SIZE_MB" in
+		''|auto)
+			ram=$(ram_mb)
+			if [ -z "$ram" ] || [ "$ram" -le 0 ]; then
+				echo 256
+				return
+			fi
+			size=$((ram * 2))
+			[ "$size" -lt 128 ] && size=128
+			[ "$size" -gt 512 ] && size=512
+			echo "$size"
+			;;
+		*)
+			echo "$SIZE_MB"
+			;;
+	esac
+}
+
+choose_algo() {
+	avail=""
+	[ -r /sys/block/zram0/comp_algorithm ] && avail=$(cat /sys/block/zram0/comp_algorithm)
+	for algo in $ALGO_PREFERENCE; do
+		case " $avail " in
+			*" $algo "*|*"[$algo]"*) echo "$algo"; return ;;
+		esac
+		# comp_algorithm показывает доступное списком вида "lzo [lzo-r4] zstd"
+		case "$avail" in
+			*"$algo"*) echo "$algo"; return ;;
+		esac
+	done
+	# Последний шанс: первое слово из списка ядра.
+	echo "$avail" | awk '{print $1}'
+}
+
+is_active() {
+	grep -q '^/dev/zram0[[:space:]]' /proc/swaps || return 1
+}
+
+start_zram() {
+	if is_active; then
+		log_msg "already active"
+		return 0
+	fi
+
+	if ! grep -qw zram /proc/modules 2>/dev/null; then
+		modprobe zram num_devices=1 2>/dev/null || modprobe zram 2>/dev/null || true
+	fi
+	# В ядрах 6.1+ устройство может отсутствовать: создаём через hot_add.
+	if [ ! -e /sys/block/zram0/disksize ] && [ -w /sys/class/zram-control/hot_add ]; then
+		echo 1 > /sys/class/zram-control/hot_add 2>/dev/null || true
+	fi
+	# Ждём ноду /dev/zram0: udev может отставать от init-скриптов.
+	if command -v udevadm >/dev/null 2>&1; then
+		udevadm settle --timeout=10 >/dev/null 2>&1 || true
+	fi
+	_i=0
+	while [ ! -e /dev/zram0 ] && [ "$_i" -lt 25 ]; do
+		if [ -e /sys/block/zram0/dev ] && [ ! -e /dev/zram0 ]; then
+			_mm=$(tr -d ' \n' < /sys/block/zram0/dev)
+			[ -n "$_mm" ] && mknod /dev/zram0 b "${_mm%%:*}" "${_mm##*:}" 2>/dev/null || true
+		fi
+		[ -e /dev/zram0 ] && break
+		sleep 0.2 2>/dev/null || sleep 1
+		_i=$((_i + 1))
+	done
+	if [ ! -e /sys/block/zram0/disksize ]; then
+		log_msg "zram device not found (kernel built without CONFIG_ZRAM?)"
+		return 0
+	fi
+
+	# Сбрасываем устройство, если оно уже было поднято более ранней попыткой.
+	if grep -qv '^0$' /sys/block/zram0/disksize 2>/dev/null; then
+		echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+	fi
+
+	algo=$(choose_algo)
+	if [ -n "$algo" ] && [ -w /sys/block/zram0/comp_algorithm ]; then
+		echo "$algo" > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+	fi
+
+	size_mb=$(calc_size_mb)
+	size_bytes=$((size_mb * 1024 * 1024))
+	echo "$size_bytes" > /sys/block/zram0/disksize || {
+		log_msg "failed to set disksize ${size_bytes}"
+		return 1
+	}
+
+	mkswap /dev/zram0 || {
+		log_msg "mkswap failed"
+		return 1
+	}
+	swapon -p "$PRIORITY" /dev/zram0 || {
+		sleep 1
+		swapon -p "$PRIORITY" /dev/zram0 || {
+			log_msg "swapon failed"
+			return 1
+		}
+	}
+	log_msg "active: ${size_mb} MB, algo=${algo:-default}, priority=${PRIORITY}"
+}
+
+stop_zram() {
+	if is_active; then
+		swapoff /dev/zram0 2>/dev/null || true
+	fi
+	echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+	log_msg "stopped"
+}
+
+case "$1" in
+	start) start_zram ;;
+	stop) stop_zram ;;
+	restart|force-reload) stop_zram; start_zram ;;
+	status)
+		if is_active; then echo "xv-zram is active"; exit 0; else echo "xv-zram is not active"; exit 3; fi
+		;;
+	*)
+		echo "Usage: $SCRIPTNAME {start|stop|restart|status}" >&2
+		exit 3
+		;;
+esac
+exit 0

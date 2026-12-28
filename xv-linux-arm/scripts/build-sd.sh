@@ -1,0 +1,70 @@
+#!/bin/bash
+# XV Linux ARM: сборка в одну команду: live-build (tar) -> проверка содержимого
+# -> SD-образ для ТВ-приставки. Нужен root (live-build собирает chroot).
+# Использование:  sudo ./scripts/build-sd.sh     (или: make sd)
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Нужны права root (live-build собирает chroot и монтирует образы). Перезапускаю через sudo..."
+	exec sudo "$0" "$@"
+fi
+
+missing=""
+for cmd in lb unsquashfs mcopy mmd mkfs.vfat mkfs.ext4 sfdisk xz; do
+	command -v "$cmd" >/dev/null 2>&1 || missing="$missing $cmd"
+done
+if [ -n "$missing" ]; then
+	cat >&2 <<EOF
+Не хватает инструментов сборки:$missing
+
+На Debian/Ubuntu они ставятся так:
+  sudo apt update
+  sudo apt install live-build squashfs-tools dosfstools mtools util-linux e2fsprogs xz-utils python3
+EOF
+	exit 1
+fi
+
+if ! python3 scripts/verify.py; then
+	echo "Статическая проверка не пройдена. Сначала почините конфиг (см. выше)." >&2
+	exit 1
+fi
+
+# Чистый старт: убрать следы прошлой сборки.
+./auto/clean >/dev/null 2>&1 || true
+rm -f binary.tar binary.tar.* live-image-* xv-linux-rtd1195-armhf.img xv-linux-rtd1195-armhf.img.sha256 2>/dev/null || true
+rm -rf binary
+
+echo "Собираю XV Linux ARM для RTD1195 (live-build, armhf)... Это займёт 15-40 минут."
+./auto/config
+./auto/build
+
+tarball=$(ls -t binary.tar binary.tar.gz binary.tar.xz binary.tar.bz2 2>/dev/null | head -n 1 || true)
+if [ -z "$tarball" ] || [ ! -f "$tarball" ]; then
+	tarball=$(find . -maxdepth 2 -name 'binary.tar*' 2>/dev/null | head -n 1 || true)
+fi
+if [ -z "$tarball" ] || [ ! -f "$tarball" ]; then
+	echo "ERROR: binary.tar не найден после сборки." >&2
+	find . -maxdepth 3 -name '*.tar*' 2>/dev/null | head -20 >&2
+	exit 1
+fi
+echo "Распаковываю $tarball ..."
+mkdir -p binary
+tar -xf "$tarball" -C .
+
+if ! scripts/check-iso-contents.sh binary; then
+	echo "ERROR: проверка содержимого образа не пройдена (см. строки ::error:: выше)." >&2
+	exit 1
+fi
+
+echo "Собираю SD-образ..."
+scripts/make-sd-image.sh xv-linux-rtd1195-armhf.img
+
+echo
+echo "=========================================================="
+echo "Готово: xv-linux-rtd1195-armhf.img"
+ls -lh xv-linux-rtd1195-armhf.img xv-linux-rtd1195-armhf.img.sha256
+echo "Запись на карту:  dd if=xv-linux-rtd1195-armhf.img of=/dev/SD bs=4M status=progress"
+echo "Проверка в QEMU (arm, virt):  make qemu-arm"
+echo "=========================================================="

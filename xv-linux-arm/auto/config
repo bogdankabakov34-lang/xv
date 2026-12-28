@@ -1,0 +1,39 @@
+#!/bin/sh
+# XV Linux 1.0 ARM — конфигурация live-build для ТВ-приставки Realtek RTD1195.
+# CPU: ARM Cortex-A7 (ARMv7-A, 32 бита) -> архитектура Debian armhf (hard-float).
+# Ядро: flavour armmp (multi_v7): CONFIG_ARCH_REALTEK + DTB плат rtd1195-*.
+# На arm64-прошивку/ядро это железо не встанет: RTD1195 не AArch64.
+# Результат сборки — tar с binary/ (squashfs + zImage + initrd), из которого
+# scripts/make-sd-image.sh собирает SD-образ: FAT-раздел с zImage/initrd/DTB
+# и extlinux.conf + ext4-раздел с живой системой.
+# NB: опции --username/--hostname/--updates частью live-build не приняты —
+# live-пользователь задаётся параметром ядра username=live (live-config).
+set -e
+
+lb config noauto \
+	--architecture armhf \
+	--distribution bookworm \
+	--mode debian \
+	--archive-areas "main contrib non-free-firmware" \
+	--mirror-bootstrap http://deb.debian.org/debian/ \
+	--mirror-chroot http://deb.debian.org/debian/ \
+	--mirror-binary http://deb.debian.org/debian/ \
+	--mirror-debian-installer http://deb.debian.org/debian/ \
+	--parent-mirror-bootstrap http://deb.debian.org/debian/ \
+	--parent-mirror-chroot http://deb.debian.org/debian/ \
+	--parent-mirror-binary http://deb.debian.org/debian/ \
+	--parent-mirror-debian-installer http://deb.debian.org/debian/ \
+	--security false \
+	--backports false \
+	--debian-installer false \
+	--initsystem sysvinit \
+	--linux-flavours armmp \
+	--firmware-chroot false \
+	--firmware-binary false \
+	--binary-images tar \
+	--compression xz \
+	--memtest none \
+	--apt-recommends false \
+	--checksums sha256 \
+	--bootappend-live "quiet username=live hostname=xv-linux" \
+	"${@}"

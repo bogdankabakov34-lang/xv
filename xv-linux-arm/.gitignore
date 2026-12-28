@@ -1,0 +1,20 @@
+# Артефакты сборки live-build — ISO в git не коммитим (он ~1 ГБ, для этого есть релизы/артефакты CI)
+*.iso
+*.iso.sha256
+live-image-*.iso
+live-image-*.iso.sha256
+
+# Состояние и промежуточные каталоги live-build
+/chroot/
+/binary/
+/bootstrap/
+/.build/
+config/binary
+config/bootstrap
+config/chroot
+config/common
+config/source
+config/build
+
+__pycache__/
+*.pyc

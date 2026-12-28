@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <resistance>
+    <strength>10</strength>
+    <screen_edge_strength>20</screen_edge_strength>
+  </resistance>
+
+  <focus>
+    <focusNew>yes</focusNew>
+    <followMouse>yes</followMouse>
+    <focusLast>yes</focusLast>
+    <underMouse>yes</underMouse>
+    <raiseOnFocus>no</raiseOnFocus>
+  </focus>
+
+  <placement>
+    <policy>Smart</policy>
+    <center>yes</center>
+    <monitor>Primary</monitor>
+    <primaryMonitor>1</primaryMonitor>
+  </placement>
+
+  <theme>
+    <name>XV</name>
+    <titleLayout>NLIMC</titleLayout>
+    <keepBorder>yes</keepBorder>
+    <animateIconify>no</animateIconify>
+    <font place="ActiveWindow">
+      <name>Inter</name><size>10</size><weight>bold</weight><slant>normal</slant>
+    </font>
+    <font place="InactiveWindow">
+      <name>Inter</name><size>10</size><weight>normal</weight><slant>normal</slant>
+    </font>
+    <font place="MenuHeader">
+      <name>Inter</name><size>10</size><weight>bold</weight><slant>normal</slant>
+    </font>
+    <font place="MenuItem">
+      <name>Inter</name><size>10</size><weight>normal</weight><slant>normal</slant>
+    </font>
+    <font place="ActiveOnScreenDisplay">
+      <name>Inter</name><size>10</size><weight>normal</weight><slant>normal</slant>
+    </font>
+    <font place="InactiveOnScreenDisplay">
+      <name>Inter</name><size>10</size><weight>normal</weight><slant>normal</slant>
+    </font>
+    <osd>
+      <keepButtons>yes</keepButtons>
+      <maxWidth>50</maxWidth>
+    </osd>
+  </theme>
+
+  <desktops>
+    <number>2</number>
+    <firstdesk>1</firstdesk>
+    <names>
+      <name>Основной</name>
+      <name>Сеть</name>
+    </names>
+    <popupTime>0</popupTime>
+  </desktops>
+
+  <resize>
+    <drawContents>no</drawContents>
+    <popupShow>Nonpixel</popupShow>
+    <popupPosition>Center</popupPosition>
+    <popupHideDelay>200</popupHideDelay>
+  </resize>
+
+  <margins>
+    <top>0</top><bottom>42</bottom><left>0</left><right>0</right>
+  </margins>
+
+  <dock>
+    <position>Bottom</position>
+    <floatingX>0</floatingX>
+    <floatingY>0</floatingY>
+    <noStrut>no</noStrut>
+    <stacking>Below</stacking>
+    <direction>Horizontal</direction>
+    <autoHide>no</autoHide>
+    <hideDelay>300</hideDelay>
+    <showDelay>300</showDelay>
+    <moveButton>Middle</moveButton>
+  </dock>
+
+  <keyboard>
+    <chainQuitKey>C-g</chainQuitKey>
+
+    <keybind key="A-Tab">
+      <action name="NextWindow"><current>yes</current><finalactions><action name="Focus"/><action name="Raise"/></finalactions></action>
+    </keybind>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow"><current>yes</current><finalactions><action name="Focus"/><action name="Raise"/></finalactions></action>
+    </keybind>
+
+    <keybind key="W-F4"><action name="Close"/></keybind>
+    <keybind key="A-F4"><action name="Close"/></keybind>
+    <keybind key="W-d"><action name="ToggleShowDesktop"/></keybind>
+    <keybind key="W-F11"><action name="ToggleFullscreen"/></keybind>
+
+    <keybind key="W-1"><action name="GoToDesktop"><to>1</to></action></keybind>
+    <keybind key="W-2"><action name="GoToDesktop"><to>2</to></action></keybind>
+    <keybind key="C-A-Left"><action name="GoToDesktop"><to>previous</to></action></keybind>
+    <keybind key="C-A-Right"><action name="GoToDesktop"><to>next</to></action></keybind>
+    <keybind key="W-S-1"><action name="SendToDesktop"><to>1</to><follow>no</follow></action></keybind>
+    <keybind key="W-S-2"><action name="SendToDesktop"><to>2</to><follow>no</follow></action></keybind>
+
+    <keybind key="W-Tab"><action name="CycleWindows"><finalactions><action name="Focus"/><action name="Raise"/></finalactions></action></keybind>
+
+    <keybind key="W-e"><action name="Execute"><command>pcmanfm</command></action></keybind>
+    <keybind key="W-b">
+      <action name="Execute"><command>xv-launch-browser</command></action>
+    </keybind>
+    <keybind key="W-t"><action name="Execute"><command>lxterminal</command></action></keybind>
+    <keybind key="W-r"><action name="Execute"><command>rofi -show drun -show-icons</command></action></keybind>
+    <keybind key="W-p"><action name="Execute"><command>pavucontrol</command></action></keybind>
+    <keybind key="W-s"><action name="Execute"><command>xv-screenshot select</command></action></keybind>
+    <keybind key="Print"><action name="Execute"><command>xv-screenshot</command></action></keybind>
+
+    <keybind key="W-space"><action name="ShowMenu"><menu>root-menu</menu></action></keybind>
+    <keybind key="W-m"><action name="ShowMenu"><menu>root-menu</menu></action></keybind>
+
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute"><command>pactl set-sink-volume @DEFAULT_SINK@ +5%</command></action></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute"><command>pactl set-sink-volume @DEFAULT_SINK@ -5%</command></action></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute"><command>pactl set-sink-mute @DEFAULT_SINK@ toggle</command></action></keybind>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute"><command>xbacklight -inc 10</command></action></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute"><command>xbacklight -dec 10</command></action></keybind>
+
+    <keybind key="W-Up"><action name="Maximize"><direction>vertical</direction></action></keybind>
+    <keybind key="W-Down"><action name="Iconify"/></keybind>
+    <keybind key="W-Left">
+      <action name="Unmaximize"/><action name="MoveResizeTo"><x>0</x><y>0</y><width>quarter</width><height>full</height></action>
+    </keybind>
+    <keybind key="W-Right">
+      <action name="Unmaximize"/><action name="MoveResizeTo"><x>quarter</x><y>0</y><width>quarter</width><height>full</height></action>
+    </keybind>
+  </keyboard>
+
+  <mouse>
+    <dragThreshold>8</dragThreshold>
+    <doubleClickTime>200</doubleClickTime>
+    <screenEdgeWarpTime>0</screenEdgeWarpTime>
+    <screenEdgeWarpMouse>no</screenEdgeWarpMouse>
+
+    <context name="Frame">
+      <mousebind button="A-Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="A-Middle" action="Press"><action name="Lower"/></mousebind>
+      <mousebind button="A-Right" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="A-Left" action="Drag"><action name="Move"/></mousebind>
+      <mousebind button="A-Middle" action="Drag"><action name="Resize"/></mousebind>
+      <mousebind button="A-Right" action="Drag"><action name="Resize"/></mousebind>
+      <mousebind button="A-Up" action="Click"><action name="ScrollUp" direction="up"/><action name="GoToDesktop"><to>next</to></action></mousebind>
+      <mousebind button="A-Down" action="Click"><action name="ScrollDown" direction="down"/><action name="GoToDesktop"><to>previous</to></action></mousebind>
+    </context>
+
+    <context name="TitleBar">
+      <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="Left" action="Drag"><action name="Move"/></mousebind>
+      <mousebind button="Middle" action="Click"><action name="Lower"/></mousebind>
+      <mousebind button="Up" action="Click"><action name="Shade"/></mousebind>
+      <mousebind button="Down" action="Click"><action name="Unshade"/></mousebind>
+    </context>
+
+    <context name="Desktop">
+      <mousebind button="Middle" action="Press"><action name="StartMenu"/></mousebind>
+      <mousebind button="Right" action="Press"><action name="ShowMenu"><menu>root-menu</menu></action></mousebind>
+    </context>
+
+    <context name="Root">
+      <mousebind button="Middle" action="Press"><action name="Focus"/></mousebind>
+      <mousebind button="Right" action="Press"><action name="ShowMenu"><menu>root-menu</menu></action></mousebind>
+    </context>
+
+    <context name="Close"><mousebind button="Left" action="Click"><action name="Close"/></mousebind></context>
+    <context name="Iconify"><mousebind button="Left" action="Click"><action name="Iconify"/></mousebind></context>
+    <context name="Maximize"><mousebind button="Left" action="Click"><action name="ToggleMaximize"/></mousebind></context>
+    <context name="Shade"><mousebind button="Left" action="Click"><action name="ToggleShade"/></mousebind></context>
+    <context name="Desk"><mousebind button="Left" action="Click"><action name="ToggleOmnipresent"/></mousebind></context>
+    <context name="AllDesktops"><mousebind button="Left" action="Click"><action name="ToggleOmnipresent"/></mousebind></context>
+  </mouse>
+
+  <applications>
+    <application class="Firefox*" type="normal">
+      <decor>yes</decor>
+    </application>
+    <application class="mpv" type="normal">
+      <decor>yes</decor><focused>yes</focused>
+    </application>
+    <application class="Celluloid" type="normal">
+      <focused>yes</focused>
+    </application>
+    <application class="Pavucontrol">
+      <decor>yes</decor><floating>yes</floating><centered>yes</centered><focused>yes</focused>
+    </application>
+    <application class="Gparted">
+      <decor>yes</decor><maximized>true</maximized><focused>yes</focused>
+    </application>
+    <application class="Gimp*">
+      <maximized>true</maximized>
+    </application>
+  </applications>
+</openbox_config>

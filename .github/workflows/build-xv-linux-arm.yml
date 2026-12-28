@@ -1,0 +1,101 @@
+name: Build XV Linux ARM (RTD1195)
+
+# Сборка SD-образа для ТВ-приставки Realtek RTD1195 (Cortex-A7, armhf).
+# Не на каждый push (это 15-40 минут и ~1 ГБ): вручную или при изменениях ARM-дерева.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "xv-linux-arm/**"
+      - ".github/workflows/build-xv-linux-arm.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-xv-linux-arm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sd:
+    name: Build XV Linux ARM SD image (armhf/RTD1195)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (incl. armhf binfmt for x86 host)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            live-build squashfs-tools dosfstools mtools e2fsprogs util-linux xz-utils \
+            apt-utils cpio zstd lz4 python3 make \
+            qemu-system-arm qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm || true
+          ls /proc/sys/fs/binfmt_misc/qemu-arm && echo "binfmt qemu-arm enabled"
+
+      - name: Static verification and tests
+        working-directory: xv-linux-arm
+        run: |
+          python3 scripts/verify.py
+          python3 -m unittest discover -s tests -v
+
+      - name: Verify package names exist in bookworm armhf
+        working-directory: xv-linux-arm
+        run: |
+          set -o pipefail
+          python3 scripts/check-packages-armhf.py config/package-lists/xv.list.chroot 2>&1 | tee "$GITHUB_WORKSPACE/xv-missing.txt"
+
+      - name: Build SD image with live-build
+        working-directory: xv-linux-arm
+        run: |
+          set -o pipefail
+          sudo ./scripts/build-sd.sh 2>&1 | tee "$GITHUB_WORKSPACE/xv-build.log"
+
+      - name: Inspect SD image layout
+        working-directory: xv-linux-arm
+        run: |
+          ls -lh xv-linux-rtd1195-armhf.img*
+          cat xv-linux-rtd1195-armhf.img.sha256
+          fdisk -l xv-linux-rtd1195-armhf.img || true
+
+      - name: QEMU arm boot test (virt, cortex-a15 smoke test)
+        working-directory: xv-linux-arm
+        run: scripts/qemu-armhf-boot-test.sh
+
+      - name: Push logs to build-logs branch on failure
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan build-logs
+          git rm -rf . >/dev/null 2>&1 || true
+          cp xv-build.log build-arm.log 2>/dev/null || echo "No xv-build.log: failure happened before the build step." > build-arm.log
+          cp xv-missing.txt missing-packages-armhf.txt 2>/dev/null || echo "no package check log" > missing-packages-armhf.txt
+          cp xv-linux-arm/qemu-armhf-boot.log qemu-armhf-boot.log 2>/dev/null || echo "no qemu armhf boot log" > qemu-armhf-boot.log
+          git add build-arm.log missing-packages-armhf.txt qemu-armhf-boot.log
+          git commit -m "ARM build logs for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
+          git push origin build-logs --force
+
+      - name: Surface build log tail as annotations on failure
+        if: failure()
+        run: |
+          if [ -s xv-build.log ]; then
+            tr '\r' '\n' < xv-build.log | grep -v '^[[:space:]]*$' | tail -n 45 | sed 's/%/%25/g' | while IFS= read -r line; do
+              echo "::error title=XV ARM build log::${line}"
+            done
+          else
+            echo "::error title=XV ARM build log::xv-build.log is empty or missing (see missing-packages-armhf.txt / qemu-armhf-boot.log in build-logs branch)"
+          fi
+
+      - name: Upload SD image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xv-linux-1.0-rtd1195-armhf
+          path: |
+            xv-linux-arm/xv-linux-rtd1195-armhf.img
+            xv-linux-arm/xv-linux-rtd1195-armhf.img.sha256
+          if-no-files-found: error
+          retention-days: 7

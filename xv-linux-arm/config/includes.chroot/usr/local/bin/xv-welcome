@@ -1,0 +1,69 @@
+#!/bin/sh
+# XV Linux welcome / about dialog (yad). Без DISPLAY и без yad — тихий выход.
+set -u
+
+marker_dir="${XDG_CONFIG_HOME:-$HOME/.config}/xv"
+marker="$marker_dir/welcomed"
+force=0
+[ "${1:-}" = "--force" ] && force=1
+
+if [ -z "${DISPLAY:-}" ]; then
+	exit 0
+fi
+command -v yad >/dev/null 2>&1 || exit 0
+
+if [ "$force" -eq 0 ] && [ -e "$marker" ]; then
+	exit 0
+fi
+
+mkdir -p "$marker_dir"
+
+if [ "$force" -eq 1 ]; then
+	yad --title="О системе XV Linux" \
+		--width=560 --center \
+		--image=xv-linux \
+		--image-on-top \
+		--text="<b>XV Linux 1.0 «Volga»</b> — лёгкий 32-битный дистрибутив для старых компьютеров.
+
+<b>Минимум:</b> 128 МБ RAM, процессор i686 (PAE) от 1.2 ГГц × 2 ядра, 4 ГБ на диске.
+<b>База:</b> Debian 12 i386, sysvinit, ядро 686-pae.
+<b>Среда:</b> Openbox + tint2 + LXDM — красивая, но весит ~80 МБ в простое.
+<b>Память:</b> zram-swap и earlyoom не дают маленькой машине зависнуть.
+<b>Программы:</b> Firefox ESR, почта, офис, GIMP, mpv, Audacious, Geany и всё для сети/принтеров.
+
+Подробности и исходники — в папке xv-linux вашего репозитория." \
+		--button="Понятно:0" >/dev/null 2>&1 || true
+	exit 0
+fi
+
+# Коды кнопок yad: 10 = установить, 0 = больше не показывать, 1 = позже (закрытие окна).
+yad --title="Добро пожаловать в XV Linux" \
+	--width=560 --center \
+	--image=xv-linux \
+	--image-on-top \
+	--text="<b>XV Linux 1.0 «Volga»</b> запустилась с ваших 128 МБ.
+
+Это живая сессия: можно просто пользоваться — файлы сохранятся только после установки на диск.
+
+<b>Горячие клавиши:</b> Win+B — браузер, Win+E — файлы, Win+T — терминал,
+Win+R — поиск программ, Win+S — скриншот области, Print — скриншот экрана." \
+	--button="Установить на диск:10" \
+	--button="Больше не показывать:0" \
+	--button="Позже:1" >/dev/null 2>&1
+code=$?
+
+case "$code" in
+	10)
+		touch "$marker"
+		if command -v lxterminal >/dev/null 2>&1; then
+			lxterminal --title="XV Linux — Установка на диск" -e xv-install >/dev/null 2>&1 &
+		fi
+		;;
+	0)
+		touch "$marker"
+		;;
+	*)
+		# "Позже" или закрытие окна: покажем в следующий вход снова.
+		;;
+esac
+exit 0

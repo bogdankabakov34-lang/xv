@@ -1,0 +1,47 @@
+# XV Linux: модули, нужные для загрузки live-системы с CD/USB и для
+# установленной системы. Зависимости подтягиваются автоматически.
+# Файловая система live-образа и оверлей
+squashfs
+overlay
+loop
+fuse
+# Оптические приводы и образ ISO
+sr_mod
+cdrom
+isofs
+# Накопители: SATA/IDE/USB/virtio
+sd_mod
+ahci
+ata_piix
+pata_acpi
+libata
+usb_storage
+uas
+ehci_pci
+ehci_hcd
+uhci_hcd
+xhci_pci
+xhci_hcd
+ohci_pci
+ohci_hcd
+virtio_blk
+virtio_pci
+# Сеть (для установленой системы и netboot-совместимости)
+virtio_net
+e1000
+e1000e
+r8169
+# Файловые системы для USB-носителей
+vfat
+fat
+nls_cp437
+nls_ascii
+nls_utf8
+ext4
+ext2
+# Криптография: проверки целостности live-образа
+sha256_generic
+sha512_generic
+# Ввод (полезно для LUKS/консоли на реальном железе)
+usbhid
+hid_generic

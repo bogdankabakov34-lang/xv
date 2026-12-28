@@ -1,0 +1,5 @@
+# XV Linux 1.0: initramfs собирается с MODULES=most, а хук xv-trim вырезает
+# лишние поддеревья модулей (gpu/sound/media/...). MODULES=dep здесь нельзя:
+# в chroot на overlayfs mkinitramfs падает с "failed to determine device for /".
+MODULES=most
+COMPRESS=zstd

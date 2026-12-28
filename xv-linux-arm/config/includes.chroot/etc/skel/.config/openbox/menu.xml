@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="XV Linux">
+    <item label="Firefox — Интернет">
+      <action name="Execute"><command>/usr/local/bin/xv-launch-browser</command></action>
+    </item>
+    <item label="Файлы">
+      <action name="Execute"><command>pcmanfm</command></action>
+    </item>
+    <item label="Терминал">
+      <action name="Execute"><command>lxterminal</command></action>
+    </item>
+    <separator/>
+    <menu id="office-menu" label="Офис и документы">
+      <item label="AbiWord — тексты"><action name="Execute"><command>abiword</command></action></item>
+      <item label="Gnumeric — таблицы"><action name="Execute"><command>gnumeric</command></action></item>
+      <item label="PDF — Evince"><action name="Execute"><command>evince</command></action></item>
+      <item label="Claws Mail — почта"><action name="Execute"><command>claws-mail</command></action></item>
+      <item label="Geany — редактор кода"><action name="Execute"><command>geany</command></action></item>
+      <item label="Текстовый редактор"><action name="Execute"><command>mousepad</command></action></item>
+    </menu>
+    <menu id="media-menu" label="Графика и медиа">
+      <item label="GIMP — изображения"><action name="Execute"><command>gimp</command></action></item>
+      <item label="mtPaint — быстрый редактор"><action name="Execute"><command>mtpaint</command></action></item>
+      <item label="Фото — Ristretto"><action name="Execute"><command>ristretto</command></action></item>
+      <item label="Видео — Celluloid (mpv)"><action name="Execute"><command>celluloid</command></action></item>
+      <item label="Музыка — Audacious"><action name="Execute"><command>audacious</command></action></item>
+      <item label="Сканировать — Simple Scan"><action name="Execute"><command>simple-scan</command></action></item>
+      <item label="Вебкамера — Guvcview"><action name="Execute"><command>guvcview</command></action></item>
+    </menu>
+    <menu id="system-menu" label="Система">
+      <item label="Настройки XV"><action name="Execute"><command>xv-settings</command></action></item>
+      <item label="Оформление (темы и шрифты)"><action name="Execute"><command>lxappearance</command></action></item>
+      <item label="Экран (lxrandr)"><action name="Execute"><command>lxrandr</command></action></item>
+      <item label="Сеть и Wi-Fi"><action name="Execute"><command>nm-connection-editor</command></action></item>
+      <item label="Звук (Pavucontrol)"><action name="Execute"><command>pavucontrol</command></action></item>
+      <item label="Питание ноутбука"><action name="Execute"><command>xfce4-power-manager-settings</command></action></item>
+      <item label="Диски — GNOME Disks"><action name="Execute"><command>gnome-disks</command></action></item>
+      <item label="Разделы — GParted"><action name="Execute"><command>gparted</command></action></item>
+      <item label="Программы — Synaptic"><action name="Execute"><command>synaptic-pkexec</command></action></item>
+      <item label="Принтеры"><action name="Execute"><command>system-config-printer</command></action></item>
+      <item label="Отчёт о памяти и системе"><action name="Execute"><command>lxterminal -e /usr/local/lib/xv/lowmem-report.sh</command></action></item>
+    </menu>
+    <separator/>
+    <item label="Запуск программ (rofi)">
+      <action name="Execute"><command>rofi -show drun -show-icons</command></action>
+    </item>
+    <item label="Установить XV Linux на диск">
+      <action name="Execute"><command>lxterminal --title="XV Linux — Установка" -e xv-install</command></action>
+    </item>
+    <separator/>
+    <item label="Перезагрузить">
+      <action name="Execute"><command>sudo /usr/sbin/shutdown -r now</command></action>
+    </item>
+    <item label="Выключить">
+      <action name="Execute"><command>sudo /usr/sbin/shutdown -h now</command></action>
+    </item>
+  </menu>
+</openbox_menu>

@@ -1,0 +1,90 @@
+# XV Openbox theme — тёмно-синий градиент, бирюзовый акцент, янтарный hover.
+# Кнопки заголовков лежат рядом (close.png, max.png, ...) и генерируются
+# скриптом xv-linux/scripts/generate-assets.py.
+
+border.color: #0a1626
+border.width: 1
+
+window.active.border.color: #2dd4bf
+window.inactive.border.color: #1c2b3f
+window.opacity: 100
+window.inactive.opacity: 92
+
+window.active.title.bg: gradient
+window.active.title.bg.gradient.type: horizontal
+window.active.title.bg.gradient.color: #16304f
+window.active.title.bg.gradient.colorTo: #0b1b30
+window.active.title.bg.color: #12263f
+window.active.label.bg.color: #0b1b30
+window.active.label.text.color: #eaf6ff
+window.active.label.text.font.name: Inter
+window.active.label.text.font.size: 10
+window.active.label.text.font.weight: bold
+window.active.label.text.font.slant: normal
+
+window.inactive.title.bg: gradient
+window.inactive.title.bg.gradient.type: horizontal
+window.inactive.title.bg.gradient.color: #101c2c
+window.inactive.title.bg.gradient.colorTo: #0a141f
+window.inactive.title.bg.color: #0d1826
+window.inactive.label.bg.color: #0d1826
+window.inactive.label.text.color: #8296ad
+window.inactive.label.text.font.name: Inter
+window.inactive.label.text.font.size: 10
+window.inactive.label.text.font.weight: normal
+window.inactive.label.text.font.slant: normal
+
+window.handle.bg.color: #0b1b30
+window.grip.bg.color: #0b1b30
+
+window.active.button.bg.color: #12263f
+window.inactive.button.bg.color: #0d1826
+
+window.title.layout: NLIMC
+window.button.width: 28
+window.button.height: 28
+padding.width: 6
+padding.height: 3
+padding.top: 4
+
+menu.title.bg: gradient
+menu.title.bg.gradient.type: horizontal
+menu.title.bg.gradient.color: #16304f
+menu.title.bg.gradient.colorTo: #0b1b30
+menu.title.bg.color: #12263f
+menu.title.text.color: #eaf6ff
+menu.title.text.font.name: Inter
+menu.title.text.font.size: 10
+menu.title.text.font.weight: bold
+
+menu.items.bg.color: #0e1a2c
+menu.items.text.color: #d7e5f2
+menu.items.font.name: Inter
+menu.items.font.size: 10
+menu.items.font.weight: normal
+menu.items.active.bg.color: #155e63
+menu.items.active.text.color: #ffffff
+menu.items.active.font.name: Inter
+menu.items.active.font.size: 10
+menu.items.active.font.weight: normal
+menu.items.disabled.text.color: #5b6d82
+menu.overlap.x.entries: 0
+menu.overlap.y.entries: 0
+menu.overlap.x.submenu: 0
+menu.overlap.y.submenu: 0
+menu.popup.delay: 200
+menu.hide.delay: 200
+
+osd.bg.color: #0e1a2c
+osd.label.bg.color: #0e1a2c
+osd.label.text.color: #eaf6ff
+osd.label.font.name: Inter
+osd.label.font.size: 10
+osd.border.color: #2dd4bf
+osd.border.width: 1
+osd.hilite.bg.color: #155e63
+osd.unhilite.bg.color: #0e1a2c
+osd.hilite.label.text.color: #ffffff
+osd.unhilite.label.text.color: #8296ad
+osd.hilite.font.name: Inter
+osd.hilite.font.size: 10
