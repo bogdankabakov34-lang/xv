@@ -42,6 +42,16 @@ rm -rf binary
 
 echo "Собираю XV Linux ARM для RTD1195 (live-build, armhf)... Это займёт 15-40 минут."
 ./auto/config
+# Стадия bootstrap отдельно: debootstrap ставит systemd-sysv как init по умолчанию,
+# а установка sysvinit-core в trixie с ним мертво блокируется в apt solver 3.0
+# (цикл sysvinit-core <-> systemd-sysv через sysv-rc/initscripts).
+# Вычищаем systemd из chroot до install-packages; lb build пропускает готовую стадию.
+lb bootstrap
+if [ -f chroot/var/lib/dpkg/status ]; then
+	echo "Purging systemd-sysv/systemd from bootstrap chroot (target init is sysvinit)..."
+	chroot chroot /usr/bin/apt-get update || true
+	chroot chroot /usr/bin/apt-get purge -y systemd-sysv systemd || echo "WARNING: systemd purge in bootstrap chroot failed; package install may deadlock" >&2
+fi
 ./auto/build
 
 # noble lb_binary_tar называет выход то binary.tar.xz, то binary-tar.tar.xz —

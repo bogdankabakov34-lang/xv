@@ -6,10 +6,8 @@
 
 # --- База Debian armhf, sysvinit, live ---
 sysvinit-core
-# Снятие systemd из bootstrap-chroot в той же транзакции, что и установка sysvinit-core
-# (иначе apt solver 3.0 в trixie не разрешает цикл systemd-sysv <-> sysvinit-core).
-!systemd-sysv
-!systemd
+# systemd/systemd-sysv сюда НЕ ставим: их вычищает build-sd.sh из bootstrap-chroot
+# до установки пакетов (иначе apt solver 3.0 в trixie не разрешает цикл с sysvinit-core).
 initramfs-tools
 live-boot
 live-config
