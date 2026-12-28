@@ -28,13 +28,18 @@ jobs:
 
       - name: Install build dependencies (incl. armhf binfmt for x86 host)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            live-build squashfs-tools dosfstools mtools e2fsprogs util-linux xz-utils \
-            apt-utils cpio zstd lz4 python3 make \
-            qemu-system-arm qemu-user-static binfmt-support
+          set -o pipefail
+          {
+            sudo apt-get update
+            sudo apt-get install -y \
+              live-build squashfs-tools dosfstools mtools e2fsprogs util-linux xz-utils \
+              apt-utils cpio zstd lz4 python3 make \
+              qemu-system-arm qemu-user-static binfmt-support
+          } 2>&1 | tee "$GITHUB_WORKSPACE/deps-arm.log"
+          sudo mount -t binfmt_misc none /proc/sys/fs/binfmt_misc 2>/dev/null || true
           sudo update-binfmts --enable qemu-arm || true
-          ls /proc/sys/fs/binfmt_misc/qemu-arm && echo "binfmt qemu-arm enabled"
+          { echo "host arch: $(dpkg --print-architecture)"; ls -l /usr/bin/qemu-arm-static || true; ls /proc/sys/fs/binfmt_misc/ || true; cat /proc/sys/fs/binfmt_misc/qemu-arm 2>/dev/null || echo "binfmt qemu-arm entry MISSING"; } >> "$GITHUB_WORKSPACE/deps-arm.log" 2>&1
+          cat "$GITHUB_WORKSPACE/deps-arm.log" | tail -n 15
 
       - name: Static verification and tests
         working-directory: xv-linux-arm
@@ -75,7 +80,8 @@ jobs:
           cp xv-build.log build-arm.log 2>/dev/null || echo "No xv-build.log: failure happened before the build step." > build-arm.log
           cp xv-missing.txt missing-packages-armhf.txt 2>/dev/null || echo "no package check log" > missing-packages-armhf.txt
           cp xv-linux-arm/qemu-armhf-boot.log qemu-armhf-boot.log 2>/dev/null || echo "no qemu armhf boot log" > qemu-armhf-boot.log
-          git add build-arm.log missing-packages-armhf.txt qemu-armhf-boot.log
+          cp deps-arm.log deps-armhf.log 2>/dev/null || echo "no deps log" > deps-armhf.log
+          git add build-arm.log missing-packages-armhf.txt qemu-armhf-boot.log deps-armhf.log
           git commit -m "ARM build logs for run ${{ github.run_id }} attempt ${{ github.run_attempt }}"
           git push origin build-logs --force
 
