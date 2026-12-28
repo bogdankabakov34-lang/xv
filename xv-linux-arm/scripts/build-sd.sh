@@ -60,6 +60,13 @@ if [ -f chroot/var/lib/dpkg/status ]; then
 	chroot chroot /usr/bin/apt-get update || true
 	chroot chroot /usr/bin/apt-get purge -y --allow-remove-essential systemd-sysv systemd || echo "WARNING: systemd purge in bootstrap chroot failed; package install may deadlock" >&2
 	chroot chroot /usr/bin/dpkg -l systemd-sysv systemd sysvinit-core 2>/dev/null | tail -n 4 || true
+	# apt в chroot должен переживать ротацию ключей репозиториев (иначе
+	# lb_chroot_archives падает на "env: gpg: No such file"): gnupg+свежий
+	# keyring в bootstrap и сниппет AllowInsecure на время сборки
+	# (хук 0500 его удаляет из финального образа).
+	chroot chroot /usr/bin/apt-get install -y --no-install-recommends gnupg debian-archive-keyring || true
+	mkdir -p chroot/etc/apt/apt.conf.d
+	printf 'Acquire::AllowInsecureRepositories "true";\nAcquire::AllowDowngradeToInsecureRepositories "true";\n' > chroot/etc/apt/apt.conf.d/99-xv-build-insecure
 	# lb_bootstrap_cache restore при старте lb build откатывает chroot из кэша,
 	# сделанного в конце lb bootstrap (ДО purge) — кэш сносим, чтобы не откатило.
 	echo "Bootstrap cache contents before cleanup:"; ls -la cache .build 2>/dev/null | head -n 40 || true

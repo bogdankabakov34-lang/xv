@@ -3,6 +3,7 @@
 set -e
 
 apt-get clean >/dev/null 2>&1 || true
+rm -f /etc/apt/apt.conf.d/99-xv-build-insecure 2>/dev/null || true
 rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* 2>/dev/null || true
 find /var/log -type f -exec truncate -s 0 {} + 2>/dev/null || true
 rm -f /root/.bash_history /home/live/.bash_history 2>/dev/null || true
