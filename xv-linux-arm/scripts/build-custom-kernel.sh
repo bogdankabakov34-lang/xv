@@ -67,14 +67,13 @@ mkdir -p "$WORK/apt-state/lists/partial" "$WORK/apt-cache/archives/partial"
 # репозиторий только для скачивания версии/.config/.deb, ходим по https.
 printf 'deb [trusted=yes] https://deb.debian.org/debian trixie main contrib non-free-firmware\ndeb [trusted=yes] https://deb.debian.org/debian-security trixie-security main contrib non-free-firmware\n' > "$WORK/sources.list"
 apt-get $APTOPT update -qq
-debfile=$(apt-get $APTOPT download linux-image-armmp --print-uris 2>/dev/null | sed -n "s/.*'.*\/\([^']*linux-image-[^']*_armhf.deb\)'.*/\1/p" | head -n 1)
-if [ -z "$debfile" ]; then
-	apt-get $APTOPT download linux-image-armmp
-	debfile=$(ls linux-image-*_armhf.deb | head -n 1)
-else
-	wget -q "https://deb.debian.org/debian/pool/main/l/linux/$debfile" -O "$debfile" || apt-get $APTOPT download linux-image-armmp
-fi
-[ -n "$debfile" ] && [ -f "$debfile" ] || { echo "ERROR: не удалось скачать linux-image-armmp из trixie" >&2; exit 1; }
+# Мета-пакет linux-image-armmp зависит от версионного linux-image-<KREL> — качаем именно его.
+versioned=$(apt-get $APTOPT show linux-image-armmp 2>/dev/null | sed -n 's/^Depends: \(linux-image-[^ ]*\).*/\1/p' | head -n 1)
+[ -n "$versioned" ] || { echo "ERROR: не нашлась зависимость мета-пакета linux-image-armmp" >&2; exit 1; }
+echo "linux-image-armmp depends on: $versioned"
+apt-get $APTOPT download "$versioned"
+debfile=$(ls ${versioned}_*_armhf.deb 2>/dev/null | head -n 1 || true)
+[ -n "$debfile" ] && [ -f "$debfile" ] || { echo "ERROR: не удалось скачать $versioned из trixie" >&2; exit 1; }
 
 fname=$(basename "$debfile")
 KREL=${fname#linux-image-}; KREL=${KREL%%_*}              # 6.12.41+deb13-armmp
