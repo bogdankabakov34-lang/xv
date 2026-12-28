@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build-sd:
     name: Build XV Linux ARM SD image (armhf/RTD1195)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm  # нативный arm64: qemu-arm для armhf-chroot работает почти без потери скорости
     timeout-minutes: 180
 
     steps:
