@@ -41,6 +41,11 @@ jobs:
           { echo "host arch: $(dpkg --print-architecture)"; ls -l /usr/bin/qemu-arm-static || true; ls /proc/sys/fs/binfmt_misc/ || true; cat /proc/sys/fs/binfmt_misc/qemu-arm 2>/dev/null || echo "binfmt qemu-arm entry MISSING"; } >> "$GITHUB_WORKSPACE/deps-arm.log" 2>&1
           cat "$GITHUB_WORKSPACE/deps-arm.log" | tail -n 15
 
+      - name: Register qemu-arm binfmt for armhf chroot
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
       - name: Static verification and tests
         working-directory: xv-linux-arm
         run: |
