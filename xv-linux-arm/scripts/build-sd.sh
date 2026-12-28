@@ -44,9 +44,11 @@ echo "Собираю XV Linux ARM для RTD1195 (live-build, armhf)... Это �
 ./auto/config
 ./auto/build
 
-tarball=$(ls -t binary.tar binary.tar.gz binary.tar.xz binary.tar.bz2 2>/dev/null | head -n 1 || true)
+# noble lb_binary_tar называет выход то binary.tar.xz, то binary-tar.tar.xz —
+# ищем по обоим шаблонам, последним fallback'ом — любой *tar.tar.* рядом.
+tarball=$(ls -t binary.tar binary.tar.gz binary.tar.xz binary.tar.bz2 binary-tar.tar.xz binary-tar.tar.gz binary-tar.tar.bz2 2>/dev/null | head -n 1 || true)
 if [ -z "$tarball" ] || [ ! -f "$tarball" ]; then
-	tarball=$(find . -maxdepth 2 -name 'binary.tar*' 2>/dev/null | head -n 1 || true)
+	tarball=$(find . -maxdepth 2 \( -name 'binary*.tar*' -o -name '*tar.tar.*' \) 2>/dev/null | head -n 1 || true)
 fi
 if [ -z "$tarball" ] || [ ! -f "$tarball" ]; then
 	echo "ERROR: binary.tar не найден после сборки." >&2
