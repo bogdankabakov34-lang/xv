@@ -54,7 +54,9 @@ if [ -f chroot/var/lib/dpkg/status ]; then
 	chroot chroot /usr/bin/dpkg -l systemd-sysv systemd sysvinit-core 2>/dev/null | tail -n 4 || true
 	# lb_bootstrap_cache restore при старте lb build откатывает chroot из кэша,
 	# сделанного в конце lb bootstrap (ДО purge) — кэш сносим, чтобы не откатило.
-	find cache .build -name 'bootstrap_cache.tar*' -delete 2>/dev/null || true
+	echo "Bootstrap cache contents before cleanup:"; ls -la cache .build 2>/dev/null | head -n 40 || true
+	find . -maxdepth 4 -name '*bootstrap_cache*' -delete 2>/dev/null || true
+	rm -f .build/bootstrap_cache.restore .build/bootstrap_cache.save 2>/dev/null || true
 fi
 ./auto/build
 
