@@ -134,7 +134,7 @@ make -j"$(nproc)" $MAKE_ARGS modules_install INSTALL_MOD_PATH="$STAGE"
 cp arch/arm/boot/zImage "$STAGE/boot/vmlinuz-$KREL"
 [ -f "$STAGE/boot/vmlinuz-$KREL" ] || { echo "ERROR: vmlinuz-$KREL not staged" >&2; exit 1; }
 (cd arch/arm/boot/dts && find . -name '*.dtb' -exec cp --parents {} "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL/" \;)
-ls "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL/" | grep -i rtd1195 || { echo "ERROR: no rtd1195 dtb produced by dtbs build" >&2; exit 1; }
+find "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL" -name 'rtd1195*.dtb' | grep -q . || { echo "ERROR: no rtd1195 dtb produced by dtbs build" >&2; exit 1; }
 echo "RTD1195 DTBs built:"; find "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL" -name 'rtd1195*.dtb'
 
 # control + maintainer scripts от оригинала Debian
