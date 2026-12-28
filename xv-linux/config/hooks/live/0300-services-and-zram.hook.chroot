@@ -4,9 +4,10 @@
 set -e
 
 # Наш zram-swap: регистрируем в sysvinit.
-chmod +x /etc/init.d/xv-zram /usr/local/bin/xv-* /usr/local/lib/xv/*.sh 2>/dev/null || true
+chmod +x /etc/init.d/xv-zram /etc/init.d/xv-diag /usr/local/bin/xv-* /usr/local/lib/xv/*.sh 2>/dev/null || true
 if command -v update-rc.d >/dev/null 2>&1; then
 	update-rc.d xv-zram defaults 2>/dev/null || true
+	update-rc.d xv-diag defaults 2>/dev/null || true
 fi
 
 for svc in avahi-daemon cups bluetooth modemmanager saned cups-browsed; do

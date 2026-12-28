@@ -31,7 +31,7 @@ timeout --signal=KILL 900 qemu-system-i386 \
 	-smp 2 \
 	-kernel "$KERNEL" \
 	-initrd "$INITRD" \
-	-append "boot=live console=ttyS0 username=live hostname=xv-linux" \
+	-append "boot=live console=ttyS0 username=live hostname=xv-linux xv-diag" \
 	-cdrom "$ISO" \
 	-device e1000,netdev=net0 -netdev user,id=net0 \
 	-display none -serial "unix:$SOCK,server,nowait" -monitor none \
@@ -111,11 +111,13 @@ def send(line):
     time.sleep(0.3)
 
 # Фаза 1: загрузка до getty (или panic)
-phase = wait_for(r'login:', 300, abort=r'Kernel panic', poke=True)
+phase = wait_for(r'login:|XV-DIAG END', 600, abort=r'Kernel panic', poke=True)
 log(f'XVCTRL: boot phase result={phase}', flush=True)
 
 logged = False
-if phase == 'ok':
+if 'XV-DIAG END' in text():
+    log('XVCTRL: xv-diag dump received over serial, skipping interactive login')
+elif phase == 'ok':
     for user in ('live', 'root'):
         send(user)
         if wait_for(r'Password:', 20) != 'ok':
@@ -146,7 +148,8 @@ if logged:
         r = wait_for(rf'__XV_END{i}__', 45)
         log(f'XVCTRL: diag cmd {i} -> {r}', flush=True)
 else:
-    log('XVCTRL: interactive login failed; boot output is in the serial log', flush=True)
+    if 'XV-DIAG END' not in text():
+        log('XVCTRL: interactive login failed; boot output is in the serial log', flush=True)
 
 logf.close()
 PYEOF
@@ -158,7 +161,7 @@ cp "$LOG" qemu-direct-boot.log 2>/dev/null || true
 cat qemu-direct-stderr.log >> qemu-direct-boot.log 2>/dev/null || true
 {
 	echo "=== marker scan (counts) ==="
-	for m in "Freeing unused kernel memory" "scripts/live" "squashfs" "Entering runlevel" "login:" "Kernel panic" "XV-DIAG" "XVSHELL42"; do
+	for m in "Freeing unused kernel memory" "scripts/live" "squashfs" "Entering runlevel" "login:" "Kernel panic" "XV-DIAG" "XV-DIAG END" "XVSHELL42"; do
 		printf '%s: %s\n' "$m" "$(grep -c -- "$m" "$LOG" 2>/dev/null || echo 0)"
 	done
 } >> qemu-direct-boot.log 2>/dev/null || true

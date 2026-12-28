@@ -1,0 +1,66 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          xv-diag
+# Required-Start:    $local_fs $remote_fs $network
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: XV boot diagnostics dump to serial console (xv-diag cmdline only)
+### END INIT INFO
+
+# XV Linux: диагностический дамп при загрузке, только если в командной строке
+# ядра есть токен xv-diag (CI в QEMU). В обычной системе скрипт выходит сразу
+# и ничего не делает. Дамп пишется в /var/log/xv-diag.log и в /dev/ttyS0.
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+
+[ "$1" = start ] || [ -z "$1" ] || exit 0
+grep -qw xv-diag /proc/cmdline 2>/dev/null || exit 0
+
+(
+	# Ждём, пока X и сессия осядут: сокет X появляется через ~30-60 с после старта.
+	_i=0
+	while [ ! -e /tmp/.X11-unix/X0 ] && [ "$_i" -lt 60 ]; do
+		sleep 2
+		_i=$((_i + 1))
+	done
+	sleep 12
+
+	{
+		echo "===== XV-DIAG START $(date 2>/dev/null) ====="
+		echo "--- cmdline ---"
+		cat /proc/cmdline 2>/dev/null
+		echo "--- id live ---"
+		id live 2>&1
+		grep '^live:' /etc/passwd 2>/dev/null
+		ls -ld /home/live 2>&1
+		echo "--- free ---"
+		free -m 2>/dev/null
+		echo "--- ps (dm/x/session) ---"
+		ps aux 2>/dev/null | grep -E 'lxdm|Xorg|openbox|tint2|conky|getty|agetty' | grep -v grep
+		echo "--- serial getty ---"
+		grep -E '^S0|ttyS0' /etc/inittab 2>/dev/null
+		ls -la /dev/ttyS0 2>&1
+		echo "--- lxdm.log ---"
+		tail -60 /var/log/lxdm.log 2>/dev/null
+		echo "--- Xorg.0.log errors ---"
+		grep -E '\(EE\)' /var/log/Xorg.0.log 2>/dev/null | head -30
+		echo "--- Xorg.0.log tail ---"
+		tail -15 /var/log/Xorg.0.log 2>/dev/null
+		echo "--- .xsession-errors ---"
+		tail -40 /home/live/.xsession-errors 2>/dev/null
+		echo "--- xsessions + home ---"
+		ls /usr/share/xsessions/ 2>/dev/null
+		ls -la /home/live/ 2>/dev/null | head -20
+		echo "--- zram ---"
+		cat /proc/swaps 2>/dev/null
+		lsmod 2>/dev/null | grep zram
+		ls /sys/block/ 2>/dev/null | grep zram
+		echo "--- xv-zram trace ---"
+		sh -x /etc/init.d/xv-zram start 2>&1 | tail -50
+		echo "--- oom ---"
+		dmesg 2>/dev/null | grep -iE 'out of memory|killed process|oom' | tail -5
+		echo "===== XV-DIAG END ====="
+	} > /var/log/xv-diag.log 2>&1
+	cat /var/log/xv-diag.log > /dev/ttyS0 2>/dev/null || true
+) >/dev/null 2>&1 &
+exit 0
