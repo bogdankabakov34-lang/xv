@@ -159,17 +159,23 @@ mcopy -i "$WORK/p1.img" "$FATROOT/extlinux.conf" ::extlinux.conf
 mcopy -i "$WORK/p1.img" "$FATROOT/README.txt" ::README.txt
 mmd -i "$WORK/p1.img" ::extlinux ::dtb 2>/dev/null || true
 mcopy -i "$WORK/p1.img" "$FATROOT/extlinux/extlinux.conf" ::extlinux/extlinux.conf
-for vd in "$FATROOT/dtb"/*/; do
-	[ -d "$vd" ] || continue
-	mmd -i "$WORK/p1.img" "::dtb/$(basename "$vd")" 2>/dev/null || true
+# mcopy НЕ создаёт промежуточные каталоги для целевых путей файлов
+# ("Bad target ::dtb/.../<vendor>/file") — создаём всё дерево каталогов
+# заранее. find печатает каталог раньше его содержимого (parent-first),
+# поэтому mmd ниже создаёт уровни в правильном порядке.
+find "$FATROOT/dtb" -type d | while IFS= read -r d; do
+	mmd -i "$WORK/p1.img" "::${d#$FATROOT/}" 2>/dev/null || true
 done
+copied_default=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	rel="${f#$FATROOT/dtb/}"
-	mcopy -i "$WORK/p1.img" "$f" "::dtb/$rel"
+	mcopy -i "$WORK/p1.img" "$f" "::dtb/$rel" || echo "WARN: не удалось скопировать $f в FAT-образ" >&2
+	if [ "$rel" = "$DEFAULT_DTB" ]; then copied_default=1; fi
 done <<EOFDTB2
 $(find "$FATROOT/dtb" -name '*.dtb' 2>/dev/null)
 EOFDTB2
+[ -n "$copied_default" ] || { echo "ERROR: default DTB dtb/$DEFAULT_DTB не попал в FAT-образ" >&2; exit 1; }
 
 # --- ext4-образ с живой системой ---
 SQMB=$(( $(stat -c%s "$SQ") / 1048576 + 1 ))
