@@ -110,9 +110,12 @@ def send(line):
     s.sendall(line.encode() + b'\n')
     time.sleep(0.3)
 
-# Фаза 1: загрузка до getty (или panic)
-phase = wait_for(r'login:|XV-DIAG END', 600, abort=r'Kernel panic', poke=True)
-log(f'XVCTRL: boot phase result={phase}')
+# Фаза 1: ждём дамп xv-diag (гарантированный канал), getty-poke — только страховка
+phase = wait_for(r'XV-DIAG END', 600, abort=r'Kernel panic', poke=True)
+log(f'XVCTRL: xv-diag phase result={phase}')
+if phase != 'ok':
+    phase = wait_for(r'login:', 120, abort=r'Kernel panic', poke=True)
+    log(f'XVCTRL: getty fallback phase result={phase}')
 
 logged = False
 if 'XV-DIAG END' in text():
@@ -120,11 +123,9 @@ if 'XV-DIAG END' in text():
 elif phase == 'ok':
     for user in ('live', 'root'):
         send(user)
-        if wait_for(r'Password:', 20) != 'ok':
-            log(f'XVCTRL: no Password prompt for {user}')
-            wait_for(r'login:', 15)
-            continue
-        send('')
+        if wait_for(r'Password:', 10) == 'ok':
+            send('')
+        # Иначе: пустой пароль в shadow у live -> login сразу даёт шелл без Password:.
         send('echo XVSHELL$((40+2))')
         if wait_for(r'XVSHELL42', 30) == 'ok':
             logged = True

@@ -23,8 +23,9 @@ PRIORITY=100
 
 [ -r /etc/default/xv-zram ] && . /etc/default/xv-zram
 
-. /lib/init/vars.sh 2>/dev/null || true
-. /lib/lsb/init-functions.sh 2>/dev/null || true
+# NB: НЕ сорсируем /lib/lsb/init-functions.sh: файла может не быть в образе,
+# а dash при ошибке '.' (special builtin) завершает скрипт даже с `|| true`.
+# LSB-функции здесь не нужны: log_msg свой, startpar и так печатает имя сервиса.
 
 log_msg() {
 	if command -v logger >/dev/null 2>&1; then
