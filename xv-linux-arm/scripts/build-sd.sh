@@ -50,7 +50,7 @@ lb bootstrap
 if [ -f chroot/var/lib/dpkg/status ]; then
 	echo "Purging systemd-sysv/systemd from bootstrap chroot (target init is sysvinit)..."
 	chroot chroot /usr/bin/apt-get update || true
-	chroot chroot /usr/bin/apt-get purge -y systemd-sysv systemd || echo "WARNING: systemd purge in bootstrap chroot failed; package install may deadlock" >&2
+	chroot chroot /usr/bin/apt-get purge -y --allow-remove-essential systemd-sysv systemd || echo "WARNING: systemd purge in bootstrap chroot failed; package install may deadlock" >&2
 fi
 ./auto/build
 
