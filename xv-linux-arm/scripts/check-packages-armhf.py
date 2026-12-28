@@ -47,7 +47,7 @@ def main() -> int:
     wanted = []
     for line in Path(sys.argv[1]).read_text().splitlines():
         line = line.strip()
-        if line and not line.startswith("#"):
+        if line and not line.startswith("#") and not line.startswith("!"):
             wanted.append(line)
     avail: set[str] = set()
     for comp in COMPONENTS:
