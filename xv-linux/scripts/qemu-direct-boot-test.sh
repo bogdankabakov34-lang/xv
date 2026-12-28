@@ -56,7 +56,7 @@ for _ in range(90):
         s = None
         time.sleep(1)
 if s is None:
-    print('XVCTRL: cannot connect to serial socket', flush=True)
+    log('XVCTRL: cannot connect to serial socket', flush=True)
     sys.exit(2)
 s.setblocking(False)
 
@@ -79,14 +79,14 @@ def text():
 def wait_for(pat, timeout, abort=None, poke=False):
     rx = re.compile(pat)
     end = time.time() + timeout
-    last_poke = 0.0
+    last_poke = -1e9
     while time.time() < end:
         t = text()
         if rx.search(t):
             return 'ok'
         if abort and re.search(abort, t):
             return 'abort'
-        if poke and time.time() - last_poke >= 10:
+        if poke and time.time() - last_poke >= 5:
             # getty печатает prompt один раз при старте; если мы подключились
             # позже, prompt потерян. Пустая строка заставляет его перепечатать.
             try:
@@ -97,34 +97,43 @@ def wait_for(pat, timeout, abort=None, poke=False):
         pump(0.5)
     return 'timeout'
 
+def log(*a):
+    msg = ' '.join(str(x) for x in a)
+    print(msg, flush=True)
+    try:
+        logf.write(('[XVCTRL] ' + msg + '\n').encode())
+        logf.flush()
+    except Exception:
+        pass
+
 def send(line):
     s.sendall(line.encode() + b'\n')
     time.sleep(0.3)
 
 # Фаза 1: загрузка до getty (или panic)
 phase = wait_for(r'login:', 300, abort=r'Kernel panic', poke=True)
-print(f'XVCTRL: boot phase result={phase}', flush=True)
+log(f'XVCTRL: boot phase result={phase}', flush=True)
 
 logged = False
 if phase == 'ok':
     for user in ('live', 'root'):
         send(user)
         if wait_for(r'Password:', 20) != 'ok':
-            print(f'XVCTRL: no Password prompt for {user}', flush=True)
+            log(f'XVCTRL: no Password prompt for {user}', flush=True)
             wait_for(r'login:', 15)
             continue
         send('')
         send('echo XVSHELL$((40+2))')
         if wait_for(r'XVSHELL42', 30) == 'ok':
             logged = True
-            print(f'XVCTRL: logged in as {user}', flush=True)
+            log(f'XVCTRL: logged in as {user}', flush=True)
             break
-        print(f'XVCTRL: login as {user} failed (no shell marker)', flush=True)
+        log(f'XVCTRL: login as {user} failed (no shell marker)', flush=True)
         wait_for(r'login:', 20)
 
 if logged:
     cmds = [
-        "echo ===XV-DIAG1===; id; id live; grep '^live:' /etc/passwd | cut -d: -f1,3,4,6,7; free -m | head -2; ls -ld /home/live",
+        "echo ===XV-DIAG1===; id; id live; grep '^live:' /etc/passwd | cut -d: -f1,3,4,6,7; free -m | head -2; ls -ld /home/live; ls -la /dev/ttyS0; ps aux | grep -iE 'getty|agetty' | grep -v grep; grep -E '^S0|ttyS0' /etc/inittab",
         "echo ===XV-DIAG2-PS===; ps aux | grep -E 'lxdm|Xorg|openbox|tint2|conky|getty' | grep -v grep | head -30",
         "echo ===XV-DIAG3-LXDM===; tail -40 /var/log/lxdm.log 2>/dev/null",
         "echo ===XV-DIAG4-XORG===; tail -50 /var/log/Xorg.0.log 2>/dev/null",
@@ -135,9 +144,9 @@ if logged:
     for i, c in enumerate(cmds):
         send(c + f'; echo __XV_END{i}__')
         r = wait_for(rf'__XV_END{i}__', 45)
-        print(f'XVCTRL: diag cmd {i} -> {r}', flush=True)
+        log(f'XVCTRL: diag cmd {i} -> {r}', flush=True)
 else:
-    print('XVCTRL: interactive login failed; boot output is in the serial log', flush=True)
+    log('XVCTRL: interactive login failed; boot output is in the serial log', flush=True)
 
 logf.close()
 PYEOF

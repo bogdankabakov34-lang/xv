@@ -23,6 +23,10 @@ for svc in lxdm NetworkManager chrony earlyoom; do
 	fi
 done
 
+# Serial-getty: в Debian строка S0 в /etc/inittab закомментирована.
+# Включаем getty на ttyS0 (серийная консоль на железе + CI-диагностика).
+grep -q '^S0:' /etc/inittab 2>/dev/null || echo 'S0:2345:respawn:/sbin/getty -L ttyS0 115200 vt100' >> /etc/inittab
+
 # Пользователь live создаётся уже при сборке: live-config в рантайме лишь
 # донастраивает автологин. Без него LXDM не может войти в сессию, а
 # компоненты live-config падают с "user 'live' does not exist".
