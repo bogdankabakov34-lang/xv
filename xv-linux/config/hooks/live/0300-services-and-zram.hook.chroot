@@ -23,6 +23,16 @@ for svc in lxdm NetworkManager chrony earlyoom; do
 	fi
 done
 
+# Пользователь live создаётся уже при сборке: live-config в рантайме лишь
+# донастраивает автологин. Без него LXDM не может войти в сессию, а
+# компоненты live-config падают с "user 'live' does not exist".
+if ! id live >/dev/null 2>&1; then
+	useradd -m -s /bin/bash -G sudo,audio,video,netdev live
+fi
+usermod -p '' live 2>/dev/null || true
+mkdir -p /home/live
+chown -R live:live /home/live 2>/dev/null || true
+
 # В live-сессии и после установки пользователь не должен вводить пароль
 # ради выключения машины: shutdown/reboot/halt разрешаем группе sudo без пароля.
 cat > /etc/sudoers.d/xv-power <<'EOF'

@@ -139,6 +139,7 @@ has_content etc/default/locale "LANG=ru_RU.UTF-8" "default locale ru_RU (hook 04
 has usr/lib/firefox-esr/defaults/pref/xv-lowmem.js "Firefox lowmem prefs (hook 0200)"
 has_content usr/lib/firefox-esr/distribution/policies.json "DisableTelemetry" "Firefox policies (hook 0200)"
 has etc/sudoers.d/xv-power "sudoers xv-power (hook 0300)"
+has_content etc/passwd "^live:" "live user in /etc/passwd (hook 0300)"
 # NB: passwordless sudo для live-пользователя создаёт live-config при загрузке
 # живой сессии (/etc/sudoers.d/live) — в squashfs его быть не должно.
 

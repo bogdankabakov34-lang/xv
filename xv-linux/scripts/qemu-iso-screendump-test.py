@@ -263,6 +263,14 @@ def main():
                 # но даём шанс долгой TCG-загрузке дойти хотя бы до меню
                 pass
             time.sleep(10)
+        # Финальный дамп текстового буфера: если X умер/завершился, VT может
+        # снова показать текст getty или ошибки; в графике будет мусор.
+        try:
+            print("--- final VGA text screen attempt ---")
+            print(read_text_screen(mon))
+            print("--- end final text screen ---")
+        except Exception:
+            pass
     finally:
         try:
             mon.cmd("quit")
