@@ -11,7 +11,8 @@
 #      берёт из него точную версию (KERNELRELEASE/PKGVER) и готовый .config;
 #   2) качает апстрим-тарбол того же апстрим-номера с kernel.org;
 #   3) включает ARCH_REALTEK, отключает подпись модулей/BTF/WERROR под кросс;
-#   4) собирает bindeb-pkg с ТЕМИ ЖЕ Package/Version/KERNELRELEASE, что у Debian
+#   4) собирает zImage+DTB+модули и пакует .deb вручную (control/postinst — от оригинала)
+#      с ТЕМИ ЖЕ Package/Version/KERNELRELEASE, что у Debian
 #      (+deb13-armmp и т.п.), Architecture=armhf;
 #   5) кладёт .deb в config/packages.chroot/ — live-build поставит его вместо
 #      зеркального (та же версия уже установлена = apt доволен), а lb_binary
@@ -38,7 +39,7 @@ fi
 
 # --- инструменты ------------------------------------------------------------
 need=""
-for c in wget xz tar dpkg-deb dpkg-gencontrol make bc flex bison; do
+for c in wget xz tar dpkg-deb make bc flex bison depmod; do
 	command -v "$c" >/dev/null 2>&1 || need="$need $c"
 done
 HOST_ARCH=$(dpkg --print-architecture 2>/dev/null || echo unknown)
@@ -49,7 +50,7 @@ if [ -n "$need" ]; then
 	cat >&2 <<EOF
 Не хватает инструментов сборки ядра:$need
 
-sudo apt install gcc-arm-linux-gnueabihf bc flex bison libssl-dev dpkg-dev wget xz-utils
+sudo apt install gcc-arm-linux-gnueabihf bc flex bison libssl-dev kmod wget xz-utils
 EOF
 	exit 1
 fi
@@ -106,23 +107,49 @@ cd "$SRC"
 cp "$WORK/.config-base" .config
 scripts/config --enable ARCH_REALTEK \
 	--disable MODULE_SIG --disable DEBUG_INFO_BTF --disable WERROR \
+	--set-str LOCALVERSION "$LOCALVER" \
 	--set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS ""
 make ARCH=arm ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} olddefconfig
 grep -q '^CONFIG_ARCH_REALTEK=y' .config || { echo "ERROR: CONFIG_ARCH_REALTEK не включился" >&2; exit 1; }
 echo "CONFIG_ARCH_REALTEK=y OK"
 
-# --- 4) сборка .deb ----------------------------------------------------------
+# --- 4) сборка ядра и ручная упаковка .deb ----------------------------------
+# bindeb-pkg в 6.12 требует libssl-dev:armhf + debhelper-compat на хосте сборки
+# (dpkg-checkbuilddeps) — обходим: собираем обычным make и пакуем .deb сами,
+# переиспользуя control и postinst от штатного .deb той же версии (версия
+# KERNELRELEASE совпадает байт-в-байт, postinst генерический).
 export LOCALVERSION="$LOCALVER"
-export KDEB_PKGVERSION="$PKGVER"
-export KBUILD_DEBARCH=armhf
-echo "Building kernel (this takes 15-40 minutes on CI)..."
-make -j"$(nproc)" ARCH=arm ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} bindeb-pkg
+MAKE_ARGS="ARCH=arm LOCALVERSION=$LOCALVER"
+[ -n "$CROSS_COMPILE" ] && MAKE_ARGS="$MAKE_ARGS CROSS_COMPILE=$CROSS_COMPILE"
+echo "Building kernel zImage+dtbs+modules (15-40 minutes on CI)..."
+make -j"$(nproc)" $MAKE_ARGS zImage dtbs modules
+REL=$(make -s $MAKE_ARGS kernelrelease)
+[ "$REL" = "$KREL" ] || { echo "ERROR: kernelrelease=$REL, expected $KREL (LOCALVERSION=$LOCALVER)" >&2; exit 1; }
+grep -q '^CONFIG_ARCH_REALTEK=y' .config || { echo "ERROR: ARCH_REALTEK lost during build" >&2; exit 1; }
 
-built=$(ls ../linux-image-"$KREL"_"$PKGVER"_armhf.deb 2>/dev/null | head -n 1 || true)
-if [ -z "$built" ]; then
-	built=$(ls ../linux-image-*_armhf.deb 2>/dev/null | head -n 1 || true)
-fi
-[ -n "$built" ] || { echo "ERROR: собранный .deb не найден в $WORK" >&2; ls .. >&2; exit 1; }
+STAGE="$WORK/kernel-stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/boot" "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL"
+make -j"$(nproc)" $MAKE_ARGS modules_install INSTALL_MOD_PATH="$STAGE"
+cp arch/arm/boot/zImage "$STAGE/boot/vmlinuz-$KREL"
+[ -f "$STAGE/boot/vmlinuz-$KREL" ] || { echo "ERROR: vmlinuz-$KREL not staged" >&2; exit 1; }
+(cd arch/arm/boot/dts && find . -name '*.dtb' -exec cp --parents {} "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL/" \;)
+ls "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL/" | grep -i rtd1195 || { echo "ERROR: no rtd1195 dtb produced by dtbs build" >&2; exit 1; }
+echo "RTD1195 DTBs built:"; find "$STAGE/usr/lib/linux-image-$KREL/dtb-$KREL" -name 'rtd1195*.dtb'
+
+# control + maintainer scripts от оригинала Debian
+dpkg-deb -e "$WORK/$debfile" "$STAGE/DEBIAN"
+dpkg-deb -f "$WORK/$debfile" Package Version Architecture Maintainer Depends Description > "$STAGE/DEBIAN/control"
+rm -f "$STAGE/DEBIAN/md5sums" "$STAGE/DEBIAN/conffiles"
+chmod 755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm" "$STAGE/DEBIAN/postrm" 2>/dev/null || true
+SIZE_KB=$(du -sk "$STAGE" | cut -f1)
+grep -q '^Installed-Size:' "$STAGE/DEBIAN/control" || echo "Installed-Size: $SIZE_KB" >> "$STAGE/DEBIAN/control"
+sed -i "s/^Installed-Size:.*/Installed-Size: $SIZE_KB/" "$STAGE/DEBIAN/control"
+
+built="$WORK/${versioned}_${PKGVER}_armhf.deb"
+rm -f "$built"
+dpkg-deb --build --root-owner-group "$STAGE" "$built"
+echo "Built custom kernel package: $built"
 
 # --- 5) в пакеты live-build --------------------------------------------------
 cp "$built" "$REPO_DIR/$OUTDIR/"

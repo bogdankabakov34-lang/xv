@@ -35,7 +35,7 @@ jobs:
               live-build squashfs-tools dosfstools mtools e2fsprogs util-linux xz-utils \
               apt-utils cpio zstd lz4 python3 make \
               qemu-system-arm qemu-user-static binfmt-support \
-            gcc-arm-linux-gnueabihf bc flex bison libssl-dev dpkg-dev
+            gcc-arm-linux-gnueabihf bc flex bison libssl-dev dpkg-dev kmod cpio
           } 2>&1 | tee "$GITHUB_WORKSPACE/deps-arm.log"
           sudo mount -t binfmt_misc none /proc/sys/fs/binfmt_misc 2>/dev/null || true
           sudo update-binfmts --enable qemu-arm || true
