@@ -56,7 +56,7 @@ for _ in range(90):
         s = None
         time.sleep(1)
 if s is None:
-    log('XVCTRL: cannot connect to serial socket', flush=True)
+    log('XVCTRL: cannot connect to serial socket')
     sys.exit(2)
 s.setblocking(False)
 
@@ -99,7 +99,7 @@ def wait_for(pat, timeout, abort=None, poke=False):
 
 def log(*a):
     msg = ' '.join(str(x) for x in a)
-    print(msg, flush=True)
+    print(msg)
     try:
         logf.write(('[XVCTRL] ' + msg + '\n').encode())
         logf.flush()
@@ -112,7 +112,7 @@ def send(line):
 
 # Фаза 1: загрузка до getty (или panic)
 phase = wait_for(r'login:|XV-DIAG END', 600, abort=r'Kernel panic', poke=True)
-log(f'XVCTRL: boot phase result={phase}', flush=True)
+log(f'XVCTRL: boot phase result={phase}')
 
 logged = False
 if 'XV-DIAG END' in text():
@@ -121,16 +121,16 @@ elif phase == 'ok':
     for user in ('live', 'root'):
         send(user)
         if wait_for(r'Password:', 20) != 'ok':
-            log(f'XVCTRL: no Password prompt for {user}', flush=True)
+            log(f'XVCTRL: no Password prompt for {user}')
             wait_for(r'login:', 15)
             continue
         send('')
         send('echo XVSHELL$((40+2))')
         if wait_for(r'XVSHELL42', 30) == 'ok':
             logged = True
-            log(f'XVCTRL: logged in as {user}', flush=True)
+            log(f'XVCTRL: logged in as {user}')
             break
-        log(f'XVCTRL: login as {user} failed (no shell marker)', flush=True)
+        log(f'XVCTRL: login as {user} failed (no shell marker)')
         wait_for(r'login:', 20)
 
 if logged:
@@ -146,10 +146,10 @@ if logged:
     for i, c in enumerate(cmds):
         send(c + f'; echo __XV_END{i}__')
         r = wait_for(rf'__XV_END{i}__', 45)
-        log(f'XVCTRL: diag cmd {i} -> {r}', flush=True)
+        log(f'XVCTRL: diag cmd {i} -> {r}')
 else:
     if 'XV-DIAG END' not in text():
-        log('XVCTRL: interactive login failed; boot output is in the serial log', flush=True)
+        log('XVCTRL: interactive login failed; boot output is in the serial log')
 
 logf.close()
 PYEOF
