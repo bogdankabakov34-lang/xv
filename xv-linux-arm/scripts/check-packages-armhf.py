@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 BASE = "http://deb.debian.org/debian/dists/bookworm"
-SECBASE = "http://deb.debian.org/debian-security/dists/bookworm-security"
+SECBASE = "http://deb.debian.org/debian-security/dists/bookworm-security/updates"
 COMPONENTS = ["main", "contrib", "non-free-firmware"]
 
 # Пакеты, отсутствующие как реальные имена в индексах armhf, но
@@ -53,7 +53,10 @@ def main() -> int:
     for comp in COMPONENTS:
         avail |= fetch_packages(BASE, comp)
         print(f"index {comp}: cumulative {len(avail)} packages")
-    avail |= fetch_packages(SECBASE, "main")
+    try:
+        avail |= fetch_packages(SECBASE, "main")
+    except Exception as exc:  # security index is a bonus; names duplicate main
+        print(f"warning: security index unavailable ({exc}), continuing with main indexes")
     missing = [p for p in wanted if p not in avail]
     print(f"checked {len(wanted)} packages for armhf")
     if missing:
