@@ -34,12 +34,24 @@ if [ -f "$BIN/live/initrd.img" ] || ls "$BIN"/live/initrd.img-* >/dev/null 2>&1;
 initrd_file=$(ls "$BIN"/live/initrd.img "$BIN"/live/initrd.img-* 2>/dev/null | head -n 1)
 if [ -n "$initrd_file" ]; then
 	isz=$(stat -c%s "$initrd_file")
-	usz=$(gzip -l "$initrd_file" 2>/dev/null | awk 'NR==2 {print $2}')
+	case "$(file -b "$initrd_file")" in
+		*gzip*) usz=$(zcat "$initrd_file" 2>/dev/null | wc -c) ;;
+		*Zstandard*) usz=$(zstd -dc "$initrd_file" 2>/dev/null | wc -c) ;;
+		*XZ*) usz=$(xz -dc "$initrd_file" 2>/dev/null | wc -c) ;;
+		*) usz="" ;;
+	esac
 	echo "  initrd: $initrd_file compressed=$isz unpacked=${usz:-?}"
-	if [ -n "${usz:-}" ] && [ "$usz" -gt 95000000 ]; then
+	if [ -n "${usz:-}" ] && [ "$usz" -gt 85000000 ]; then
 		bad "initramfs unpacked too large for 128 MiB boot: $usz bytes"
 	fi
-	fwcount=$(zcat "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)
+	case "$(file -b "$initrd_file")" in
+		*Zstandard*) decomp="zstd -dc" ;;
+		*XZ*) decomp="xz -dc" ;;
+		*) decomp="zcat" ;;
+	esac
+	fwcount=$($decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | grep -c "^lib/firmware" || true)
+	echo "initramfs biggest dirs:"
+	$decomp "$initrd_file" 2>/dev/null | cpio -t 2>/dev/null | awk -F/ '{print $1"/"$2}' | sort | uniq -c | sort -rn | head -8
 	if [ "${fwcount:-0}" -gt 0 ]; then
 		warn "$fwcount firmware files inside initramfs (should be 0 for 128 MiB boot)"
 	else

@@ -1,13 +1,19 @@
 #!/bin/sh
-# XV Linux: обрезаем initramfs под 128 МиБ RAM.
-# GPU-драйверы, звук, медиа и staging не нужны для загрузки с носителя
-# (после старта всё подтянется из squashfs), а весят десятки мегабайт.
+# XV Linux: обрезаем initramfs под 128 МиБ RAM (иначе ядро падает:
+# "Initramfs unpacking failed: write error"). Для загрузки с CD/USB нужны
+# только хранилище/ФС/сеть-база; остальное подтянется из squashfs после старта.
 for d in "$DESTDIR"/usr/lib/modules/* "$DESTDIR"/lib/modules/*; do
 	[ -d "$d" ] || continue
 	rm -rf "$d/kernel/drivers/gpu" \
 	       "$d/kernel/sound" \
 	       "$d/kernel/drivers/media" \
 	       "$d/kernel/drivers/staging" \
-	       "$d/kernel/drivers/net/wireless" 2>/dev/null || true
+	       "$d/kernel/drivers/net/wireless" \
+	       "$d/kernel/drivers/infiniband" \
+	       "$d/kernel/drivers/isdn" \
+	       "$d/kernel/drivers/iio" \
+	       "$d/kernel/drivers/mtd" \
+	       "$d/kernel/arch/x86/kvm" \
+	       "$d/kernel/virt" 2>/dev/null || true
 done
 exit 0

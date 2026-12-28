@@ -33,6 +33,7 @@ syslinux
 syslinux-utils
 syslinux-common
 extlinux
+zstd
 apt-utils
 isolinux
 mbr
