@@ -51,6 +51,10 @@ if [ -f chroot/var/lib/dpkg/status ]; then
 	echo "Purging systemd-sysv/systemd from bootstrap chroot (target init is sysvinit)..."
 	chroot chroot /usr/bin/apt-get update || true
 	chroot chroot /usr/bin/apt-get purge -y --allow-remove-essential systemd-sysv systemd || echo "WARNING: systemd purge in bootstrap chroot failed; package install may deadlock" >&2
+	chroot chroot /usr/bin/dpkg -l systemd-sysv systemd sysvinit-core 2>/dev/null | tail -n 4 || true
+	# lb_bootstrap_cache restore при старте lb build откатывает chroot из кэша,
+	# сделанного в конце lb bootstrap (ДО purge) — кэш сносим, чтобы не откатило.
+	find cache .build -name 'bootstrap_cache.tar*' -delete 2>/dev/null || true
 fi
 ./auto/build
 
