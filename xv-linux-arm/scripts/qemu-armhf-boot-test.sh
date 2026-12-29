@@ -12,6 +12,15 @@ cd "$(dirname "$0")/.."
 SDIMG="${1:-xv-linux-rtd1195-armhf.img}"
 [ -f "$SDIMG" ] || { echo "::error::SD image not found: $SDIMG (сначала scripts/make-sd-image.sh)" >&2; exit 1; }
 
+# QEMU открывает raw-образ на запись. После сборки под sudo файл обычно
+# принадлежит root (644) — пользователю теста запись запрещена
+# ("Could not open ... Permission denied"). Плюс QEMU/live-boot могут
+# писать в образ, а оригинал нужен как чистый артефакт. Работаем с копией.
+IMG_COPY=$(mktemp --suffix=.img /tmp/xv-sdimg.XXXXXX)
+cp "$SDIMG" "$IMG_COPY"
+SDIMG="$IMG_COPY"
+trap 'rm -f "$IMG_COPY"' EXIT
+
 KERNEL=$(ls binary/live/vmlinuz binary/live/vmlinuz-* 2>/dev/null | head -n 1)
 INITRD=$(ls binary/live/initrd.img binary/live/initrd.img-* 2>/dev/null | head -n 1)
 [ -n "$KERNEL" ] && [ -n "$INITRD" ] || { echo "::error::kernel/initrd not found in binary/live" >&2; exit 1; }

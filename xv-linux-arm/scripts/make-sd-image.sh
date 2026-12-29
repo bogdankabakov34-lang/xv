@@ -58,6 +58,9 @@ for vf in "$WORK"/rootfs/usr/lib/linux-image-*/; do
 	while IFS= read -r dtb; do
 		[ -n "$dtb" ] && [ -f "$dtb" ] || continue
 		rel="${dtb#$vf}"
+		# Debian кладёт DTB под dtb-<версия>/... — обёртку убираем,
+		# чтобы в образе было dtb/<vendor>/*.dtb (как в extlinux.conf/README).
+		rel="${rel#dtb-*/}"
 		mkdir -p "$FATROOT/dtb/$(dirname "$rel")"
 		cp "$dtb" "$FATROOT/dtb/$rel"
 		found_dtb=1
