@@ -152,7 +152,7 @@ cat qemu-armhf-stderr.log >> qemu-armhf-boot.log 2>/dev/null || true
 {
 	echo "=== marker scan (counts) ==="
 	for m in "Freeing unused kernel memory" "scripts/live" "squashfs" "Entering runlevel" "login:" "Kernel panic" "XV-DIAG START" "XV-DIAG END" "XVSHELL42"; do
-		printf '%s: %s\n' "$m" "$(grep -c -- "$m" "$LOG" 2>/dev/null || echo 0)"
+		printf '%s: %s\n' "$m" "$(grep -c -- "$m" "$LOG" 2>/dev/null || true)"
 	done
 } >> qemu-armhf-boot.log 2>/dev/null || true
 
