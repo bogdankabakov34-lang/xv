@@ -1,0 +1,6 @@
+index main: cumulative 128673 packages
+index contrib: cumulative 128937 packages
+index non-free-firmware: cumulative 128981 packages
+warning: security index unavailable (HTTP Error 404: Not Found), continuing with main indexes
+checked 149 packages for armhf
+all packages present in trixie armhf indexes

@@ -1,0 +1,487 @@
+[    0.000000] Booting Linux on physical CPU 0x0
+[    0.000000] Linux version 6.12.122+deb13-armmp (debian-kernel@lists.debian.org) (arm-linux-gnueabihf-gcc-14 (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP Debian 6.12.122-1 (2026-12-15)
+[    0.000000] CPU: ARMv7 Processor [414fc0f0] revision 0 (ARMv7), cr=10c5387d
+[    0.000000] CPU: div instructions available: patching division code
+[    0.000000] CPU: PIPT / VIPT nonaliasing data cache, PIPT instruction cache
+[    0.000000] OF: fdt: Machine model: linux,dummy-virt
+[    0.000000] random: crng init done
+[    0.000000] Memory policy: Data cache writealloc
+[    0.000000] efi: UEFI not found.
+[    0.000000] cma: Reserved 16 MiB at 0x7f000000 on node -1
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000040000000-0x000000006fffffff]
+[    0.000000]   Normal   empty
+[    0.000000]   HighMem  [mem 0x0000000070000000-0x000000007fffffff]
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000040000000-0x000000007fffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000040000000-0x000000007fffffff]
+[    0.000000] OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+[    0.000000] psci: probing for conduit method from DT.
+[    0.000000] psci: PSCIv1.1 detected in firmware.
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+[    0.000000] psci: Trusted OS migration not required
+[    0.000000] psci: SMC Calling Convention v1.0
+[    0.000000] percpu: Embedded 20 pages/cpu s50508 r8192 d23220 u81920
+[    0.000000] Kernel command line: boot=live console=ttyAMA0 username=live hostname=xv-linux xv-diag
+[    0.000000] Unknown kernel command line parameters "xv-diag boot=live username=live", will be passed to user space.
+[    0.000000] Dentry cache hash table entries: 131072 (order: 7, 524288 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 262144
+[    0.000000] allocated 1048576 bytes of page_ext
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:on, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=2, Nodes=1
+[    0.000000] ftrace: allocating 44192 entries in 130 pages
+[    0.000000] ftrace: allocated 130 pages with 2 groups
+[    0.000000] rcu: Hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=8 to nr_cpu_ids=2.
+[    0.000000] 	Rude variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=2
+[    0.000000] RCU Tasks Rude: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    0.000000] RCU Tasks Trace: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    0.000000] NR_IRQS: 16, nr_irqs: 16, preallocated irqs: 16
+[    0.000000] GICv2m: range[mem 0x08020000-0x08020fff], SPI[80:143]
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.000000] arch_timer: cp15 timer(s) running at 62.50MHz (virt).
+[    0.000000] clocksource: arch_sys_counter: mask: 0x1ffffffffffffff max_cycles: 0x1cd42e208c, max_idle_ns: 881590405314 ns
+[    0.000128] sched_clock: 57 bits at 63MHz, resolution 16ns, wraps every 4398046511096ns
+[    0.000234] Switching to timer-based delay loop, resolution 16ns
+[    0.007417] Console: colour dummy device 80x25
+[    0.009049] Calibrating delay loop (skipped), value calculated using timer frequency.. 125.00 BogoMIPS (lpj=250000)
+[    0.009192] CPU: Testing write buffer coherency: ok
+[    0.010586] CPU0: Spectre v2: firmware did not set auxiliary control register IBE bit, system vulnerable
+[    0.010733] CPU0: Spectre BHB: enabling loop workaround for all CPUs
+[    0.010805] pid_max: default: 32768 minimum: 301
+[    0.012326] LSM: initializing lsm=lockdown,capability,landlock,yama,apparmor,tomoyo,bpf,ipe,ima,evm
+[    0.014755] landlock: Up and running.
+[    0.014798] Yama: disabled by default; enable with sysctl kernel.yama.*
+[    0.019019] AppArmor: AppArmor initialized
+[    0.019812] TOMOYO Linux initialized
+[    0.025929] LSM support for eBPF active
+[    0.029587] VFS: Disk quotas dquot_6.6.0
+[    0.029719] VFS: Dquot-cache hash table entries: 1024 (order 0, 4096 bytes)
+[    0.030153] Mount-cache hash table entries: 2048 (order: 1, 8192 bytes, linear)
+[    0.030196] Mountpoint-cache hash table entries: 2048 (order: 1, 8192 bytes, linear)
+[    0.055584] /cpus/cpu@0 missing clock-frequency property
+[    0.055848] /cpus/cpu@1 missing clock-frequency property
+[    0.056155] CPU0: thread -1, cpu 0, socket 0, mpidr 80000000
+[    0.068052] Setting up static identity map for 0x40300000 - 0x403000ac
+[    0.070173] rcu: Hierarchical SRCU implementation.
+[    0.070212] rcu: 	Max phase no-delay instances is 1000.
+[    0.071490] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.075891] EFI services will not be available.
+[    0.077808] smp: Bringing up secondary CPUs ...
+[    0.081482] CPU1: thread -1, cpu 1, socket 0, mpidr 80000001
+[    0.081587] CPU1: Spectre v2: firmware did not set auxiliary control register IBE bit, system vulnerable
+[    0.084987] smp: Brought up 1 node, 2 CPUs
+[    0.085062] SMP: Total of 2 processors activated (250.00 BogoMIPS).
+[    0.085111] CPU: All CPU(s) started in SVC mode.
+[    0.093538] Memory: 983200K/1048576K available (12288K kernel code, 1798K rwdata, 4208K rodata, 2048K init, 425K bss, 45564K reserved, 16384K cma-reserved, 245760K highmem)
+[    0.103058] devtmpfs: initialized
+[    0.113958] VFP support v0.3: implementor 41 architecture 4 part 30 variant f rev 0
+[    0.132164] futex hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    0.142470] pinctrl core: initialized pinctrl subsystem
+[    0.150905] DMI not present or invalid.
+[    0.160347] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.185164] DMA: preallocated 256 KiB pool for atomic coherent allocations
+[    0.186890] audit: initializing netlink subsys (disabled)
+[    0.194371] audit: type=2000 audit(0.180:1): state=initialized audit_enabled=0 res=1
+[    0.199635] thermal_sys: Registered thermal governor 'fair_share'
+[    0.199682] thermal_sys: Registered thermal governor 'bang_bang'
+[    0.199698] thermal_sys: Registered thermal governor 'step_wise'
+[    0.199704] thermal_sys: Registered thermal governor 'user_space'
+[    0.199710] thermal_sys: Registered thermal governor 'power_allocator'
+[    0.200337] No ATAGs?
+[    0.201296] hw-breakpoint: found 5 (+1 reserved) breakpoint and 4 watchpoint registers.
+[    0.201369] hw-breakpoint: maximum watchpoint size is 8 bytes.
+[    0.203843] Serial: AMBA PL011 UART driver
+[    0.242708] 9000000.pl011: ttyAMA0 at MMIO 0x9000000 (irq = 28, base_baud = 0) is a PL011 rev1
+[    0.244470] printk: legacy console [ttyAMA0] enabled
+[    0.272716] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    0.302681] iommu: Default domain type: Translated
+[    0.302946] iommu: DMA domain TLB invalidation policy: strict mode
+[    0.306068] pps_core: LinuxPPS API ver. 1 registered
+[    0.306299] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    0.306622] PTP clock support registered
+[    0.319151] NetLabel: Initializing
+[    0.319354] NetLabel:  domain hash size = 128
+[    0.319485] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    0.320345] NetLabel:  unlabeled traffic allowed by default
+[    0.322644] vgaarb: loaded
+[    0.331152] clocksource: Switched to clocksource arch_sys_counter
+[    0.351899] AppArmor: AppArmor Filesystem Enabled
+[    0.381062] NET: Registered PF_INET protocol family
+[    0.382462] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    0.389712] tcp_listen_portaddr_hash hash table entries: 512 (order: 0, 4096 bytes, linear)
+[    0.390197] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.390484] TCP established hash table entries: 8192 (order: 3, 32768 bytes, linear)
+[    0.391317] TCP bind hash table entries: 8192 (order: 5, 131072 bytes, linear)
+[    0.391745] TCP: Hash tables configured (established 8192 bind 8192)
+[    0.393504] MPTCP token hash table entries: 1024 (order: 2, 16384 bytes, linear)
+[    0.394048] UDP hash table entries: 512 (order: 2, 16384 bytes, linear)
+[    0.394449] UDP-Lite hash table entries: 512 (order: 2, 16384 bytes, linear)
+[    0.396591] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.397184] NET: Registered PF_XDP protocol family
+[    0.397583] PCI: CLS 0 bytes, default 64
+[    0.409491] Initialise system trusted keyrings
+[    0.411292] Trying to unpack rootfs image as initramfs...
+[    0.413005] Key type blacklist registered
+[    0.414326] workingset: timestamp_bits=14 max_order=18 bucket_order=4
+[    0.415026] zbud: loaded
+[    0.417358] fuse: init (API version 7.41)
+[    0.423300] integrity: Platform Keyring initialized
+[    0.423742] integrity: Machine keyring initialized
+[    0.659021] Key type asymmetric registered
+[    0.659360] Asymmetric key parser 'x509' registered
+[    1.343734] Freeing initrd memory: 11620K
+[    1.563713] bounce: pool size: 64 pages
+[    1.564245] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 248)
+[    1.565534] io scheduler mq-deadline registered
+[    1.592250] pl061_gpio 9030000.pl061: PL061 GPIO chip registered
+[    1.594244] ledtrig-cpu: registered to indicate activity on CPUs
+[    1.596358] pci-host-generic 4010000000.pcie: host bridge /pcie@10000000 ranges:
+[    1.597180] pci-host-generic 4010000000.pcie:       IO 0x003eff0000..0x003effffff -> 0x0000000000
+[    1.597834] pci-host-generic 4010000000.pcie:      MEM 0x0010000000..0x003efeffff -> 0x0010000000
+[    1.598112] pci-host-generic 4010000000.pcie:      MEM 0x8000000000..0xffffffffff -> 0x8000000000
+[    1.599104] pci-host-generic 4010000000.pcie: missing "reg" property
+[    1.599361] pci-host-generic 4010000000.pcie: probe with driver pci-host-generic failed with error -75
+[    1.612729] Serial: 8250/16550 driver, 5 ports, IRQ sharing enabled
+[    1.622109] Serial: AMBA driver
+[    1.623956] STM32 USART driver initialized
+[    1.633127] mousedev: PS/2 mouse device common for all mice
+[    1.639835] rtc-pl031 9010000.pl031: registered as rtc0
+[    1.640776] rtc-pl031 9010000.pl031: setting system clock to 2026-12-29T02:52:42 UTC (1798512762)
+[    1.651027] NET: Registered PF_INET6 protocol family
+[    1.817706] Segment Routing with IPv6
+[    1.818195] In-situ OAM (IOAM) with IPv6
+[    1.819097] mip6: Mobile IPv6
+[    1.819503] NET: Registered PF_PACKET protocol family
+[    1.820667] mpls_gso: MPLS GSO support
+[    1.821452] ThumbEE CPU extension supported.
+[    1.821695] Registering SWP/SWPB emulation handler
+[    1.838026] registered taskstats version 1
+[    1.839735] Loading compiled-in X.509 certificates
+[    2.097824] Loaded X.509 cert 'Build time autogenerated kernel key: 8ecc0897701f4fceb7df21f3d19e1df128a3b9d7'
+[    2.117567] Key type .fscrypt registered
+[    2.117821] Key type fscrypt-provisioning registered
+[    2.802329] Key type encrypted registered
+[    2.803051] AppArmor: AppArmor sha256 policy hashing enabled
+[    2.803995] ima: No TPM chip found, activating TPM-bypass!
+[    2.804266] ima: Allocated hash algorithm: sha256
+[    2.805682] ima: No architecture policies found
+[    2.806475] evm: Initialising EVM extended attributes:
+[    2.806982] evm: security.selinux
+[    2.807153] evm: security.SMACK64 (disabled)
+[    2.807272] evm: security.SMACK64EXEC (disabled)
+[    2.807390] evm: security.SMACK64TRANSMUTE (disabled)
+[    2.807512] evm: security.SMACK64MMAP (disabled)
+[    2.807653] evm: security.apparmor
+[    2.807744] evm: security.ima
+[    2.807831] evm: security.capability
+[    2.807946] evm: HMAC attrs: 0x1
+[    3.128131] input: gpio-keys as /devices/platform/gpio-keys/input/input0
+[    3.168001] clk: Disabling unused clocks
+[    3.168588] PM: genpd: Disabling unused power domains
+[    3.521010] Freeing unused kernel image (initmem) memory: 2048K
+[    3.801785] Run /init as init process
+Loading, please wait...
+Starting systemd-udevd version 257.13-1~deb13u1
+
+Begin: Loading essential drivers ... [   11.316090] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+
+[   15.312180] loop: module loaded
+[   17.837808] SCSI subsystem initialized
+
+
+
+[   29.601373] usbcore: registered new interface driver usbfs
+[   29.602059] usbcore: registered new interface driver hub
+[   29.603253] usbcore: registered new device driver usb
+[   29.668952] usbcore: registered new interface driver usb-storage
+[   31.326395] usbcore: registered new interface driver uas
+
+
+
+[   44.381249] e1000: Intel(R) PRO/1000 Network Driver
+[   44.383136] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[   46.108215] e1000e: Intel(R) PRO/1000 Network Driver
+[   46.109937] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[   48.759079] r8169: Unknown symbol devm_mdiobus_alloc_size (err -2)
+[   48.827015] r8169: Unknown symbol __devm_mdiobus_register (err -2)
+
+
+
+
+[   65.704509] hid: raw HID events driver (C) Jiri Kosina
+[   65.766292] usbcore: registered new interface driver usbhid
+[   65.766885] usbhid: USB HID core driver
+done.
+Begin: Running /scripts/init-premount ... done.
+Begin: Mounting root file system ... 
+Begin: Running /scripts/live-top ... done.
+Begin: Running /scripts/live-premount ... done.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  [1;37mBOOT FAILED![0m
+  This Live System image failed to boot.
+
+  Please file a bug against the 'live-boot' package or email the Debian Live
+  mailing list at <debian-live@lists.debian.org>, making sure to note the
+  exact version, name and distribution of the image you were attempting to boot.
+
+  The file [1;37m/boot.log[0m contains some debugging information but booting with the
+  [1;37mdebug[0m command-line parameter will greatly increase its verbosity which is
+  extremely useful when diagnosing issues.
+
+  live-boot will now start a shell. The error message was:
+
+    Unable to find a medium containing a live file system
+
+
+BusyBox v1.37.0 (Debian 1:1.37.0-6+b9) built-in shell (ash)
+Enter 'help' for a list of built-in commands.
+
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) 
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n[XVCTRL] XVCTRL: xv-diag phase result=timeout
+
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n
+(initramfs) [6n[XVCTRL] XVCTRL: getty fallback phase result=timeout
+[XVCTRL] XVCTRL: interactive login failed; boot output is in the serial log
+qemu-system-arm: terminating on signal 15 from pid 377240 (timeout)
+=== marker scan (counts) ===
+Freeing unused kernel memory: 0
+scripts/live: 2
+squashfs: 1
+Entering runlevel: 0
+login:: 0
+Kernel panic: 0
+XV-DIAG START: 0
+XV-DIAG END: 0
+XVSHELL42: 0
