@@ -26,6 +26,16 @@ ohci_pci
 ohci_hcd
 virtio_blk
 virtio_pci
+# ARM: транспорт virtio-mmio (QEMU virt) и SD/eMMC-хосты реального железа
+# (dw_mmc — RTD119x и родственные SoC; sdhci — generic SDHCI-контроллеры).
+# mmc_block в Debian armmp вкомпилирован (=y) — отдельно не грузится.
+# Без virtio_mmio диск QEMU virt не появляется: "Unable to find a medium
+# containing a live file system" (run 52422237366).
+virtio_mmio
+dw_mmc
+dw_mmc-pltfm
+sdhci
+sdhci-pltfm
 # Сеть (для установленой системы и netboot-совместимости)
 virtio_net
 e1000

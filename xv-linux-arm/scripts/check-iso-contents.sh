@@ -105,6 +105,14 @@ PYEOF
 fi
 sqsize=$(stat -c%s "$SQ")
 if [ "$sqsize" -gt 400000000 ]; then ok "squashfs size: $sqsize bytes"; else bad "squashfs suspiciously small: $sqsize"; fi
+# virtio_mmio обязан грузиться в initramfs: без него virtio-mmio диск
+# (QEMU virt) не появляется как /dev/vda и live-boot падает с
+# "Unable to find a medium containing a live file system" (run 52422237366).
+if unsquashfs -cat "$SQ" etc/initramfs-tools/modules 2>/dev/null | grep -qx 'virtio_mmio'; then
+	ok "initramfs autoloads virtio_mmio (virtio-mmio transport)"
+else
+	bad "initramfs modules list lacks virtio_mmio - virtio-mmio disk will not appear at boot"
+fi
 
 echo "== squashfs contents =="
 LIST=$(mktemp)

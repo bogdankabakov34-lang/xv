@@ -30,6 +30,9 @@ SOCK=/tmp/xv-arm-serial.sock
 rm -f "$LOG" "$SOCK"
 
 echo "Booting $KERNEL + $INITRD with $SDIMG on QEMU virt arm (cortex-a15) (serial -> $LOG)..."
+# Диск подключаем явным virtio-blk-device (virtio-mmio), а не if=virtio:
+# на virt-машине QEMU может завести if=virtio на PCIe, а pci-host-generic
+# в этом ядре не поднялся (probe failed -75) — диск тогда не виден ядру.
 timeout --signal=KILL 1800 qemu-system-arm \
 	-machine virt \
 	-cpu cortex-a15 \
@@ -38,7 +41,8 @@ timeout --signal=KILL 1800 qemu-system-arm \
 	-kernel "$KERNEL" \
 	-initrd "$INITRD" \
 	-append "boot=live console=ttyAMA0 username=live hostname=xv-linux xv-diag" \
-	-drive "file=$SDIMG,format=raw,if=virtio" \
+	-drive "file=$SDIMG,format=raw,if=none,id=xv0" \
+	-device virtio-blk-device,drive=xv0 \
 	-device virtio-gpu-pci \
 	-display none -serial "unix:$SOCK,server,nowait" -monitor none \
 	2>qemu-armhf-stderr.log &
